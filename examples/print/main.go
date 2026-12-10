@@ -1,6 +1,6 @@
 // Command print shows an image without a Bubble Tea program, like imgcat:
 //
-//	go run ./print [-width N] [-height N] [-mode auto|glyph|kitty] [-transient] [image]
+//	go run ./print [-width N] [-height N] [-mode auto|glyph|kitty|sixel|iterm2] [-transient] [image]
 //
 // Without an image argument it prints a generated gradient.
 package main
@@ -27,11 +27,17 @@ func main() {
 func run() error {
 	width := flag.Int("width", 0, "width in cells (0: from height or the terminal)")
 	height := flag.Int("height", 0, "height in cells (0: from width or the terminal)")
-	modeName := flag.String("mode", "auto", "auto, glyph, or kitty")
+	modeName := flag.String("mode", "auto", "auto, glyph, kitty, sixel, or iterm2")
 	transient := flag.Bool("transient", false, "remove the image again after two seconds")
 	flag.Parse()
 
-	modes := map[string]picture.RenderMode{"auto": picture.RenderAuto, "glyph": picture.RenderGlyph, "kitty": picture.RenderKitty}
+	modes := map[string]picture.RenderMode{
+		"auto":   picture.RenderAuto,
+		"glyph":  picture.RenderGlyph,
+		"kitty":  picture.RenderKitty,
+		"sixel":  picture.RenderSixel,
+		"iterm2": picture.RenderITerm2,
+	}
 	mode, ok := modes[*modeName]
 	if !ok {
 		return fmt.Errorf("unknown mode %q", *modeName)

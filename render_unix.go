@@ -40,7 +40,7 @@ func readTerminalGeometry() (g terminalGeometry) {
 // sent once the terminal is restored. Leaving signal keys on instead would let
 // Ctrl+C kill the process with the terminal still not echoing.
 func probeTerminal(tmux bool, timeout time.Duration) ProbeResult {
-	unsupported := ProbeResult{Kitty: KittyCapabilityUnsupported}
+	unsupported := ProbeResult{Mode: RenderGlyph, Kitty: KittyCapabilityUnsupported}
 	fd, err := openControllingTerminal()
 	if err != nil {
 		return unsupported

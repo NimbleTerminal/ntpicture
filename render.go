@@ -1,16 +1,24 @@
 package ntpicture
 
 import (
+	"bytes"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"image"
 	"image/color"
+	stdDraw "image/draw"
+	"image/png"
 	"io"
 	"math"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/charmbracelet/x/ansi"
+	"github.com/charmbracelet/x/ansi/iterm2"
+	"github.com/charmbracelet/x/ansi/sixel"
 	"github.com/charmbracelet/x/term"
 	"golang.org/x/image/draw"
 	"nimbleterminal.dev/ntpicture/internal/imageview"
@@ -20,13 +28,32 @@ import (
 type RenderMode int8
 
 const (
-	RenderAuto  RenderMode = iota // Kitty graphics when the terminal supports them, otherwise glyphs
-	RenderGlyph                   // half-block glyphs; works in any true-color terminal
-	RenderKitty                   // Kitty graphics, without checking for support
+	RenderAuto   RenderMode = iota // best graphics protocol the terminal supports, otherwise glyphs
+	RenderGlyph                    // half-block glyphs; works in any true-color terminal
+	RenderKitty                    // Kitty graphics, without checking for support
+	RenderSixel                    // Sixel graphics, without checking for support
+	RenderITerm2                   // iTerm2 inline images, without checking for support
 )
 
+func (m RenderMode) String() string {
+	switch m {
+	case RenderAuto:
+		return "auto"
+	case RenderGlyph:
+		return "glyph"
+	case RenderKitty:
+		return "kitty"
+	case RenderSixel:
+		return "sixel"
+	case RenderITerm2:
+		return "iterm2"
+	default:
+		return "unknown"
+	}
+}
+
 // RenderOptions configures Render and Print. The zero value fits the image to
-// the terminal and detects Kitty graphics support.
+// the terminal and detects graphics protocol support.
 type RenderOptions struct {
 	// Width and Height are the size of the result in terminal cells. When one
 	// is zero it follows from the other and the image's aspect ratio. When both
@@ -43,11 +70,13 @@ type RenderOptions struct {
 	// Fit maps the image onto Width x Height. The zero value is FitContain.
 	Fit FitMode
 
-	// Mode is RenderAuto unless set.
+	// Mode is RenderAuto unless set. Pass ProbeResult.Mode from a completed
+	// Probe to render with the detected protocol without probing again.
 	Mode RenderMode
 
 	// Background fills letterboxing and shows through transparent pixels.
-	// Nil leaves them transparent under Kitty and black in glyphs.
+	// Nil leaves them transparent under Kitty, Sixel, and iTerm2, and black in
+	// glyphs.
 	Background color.Color
 
 	// CellPixelWidth and CellPixelHeight are the terminal's cell size in
@@ -55,8 +84,8 @@ type RenderOptions struct {
 	CellPixelWidth, CellPixelHeight int
 
 	// Kitty states whether the terminal supports Kitty graphics and skips
-	// detection. RenderAuto consults it; the NT_KITTY environment
-	// variable is used when it is KittyCapabilityUnknown.
+	// detection when Mode is RenderAuto. The NT_KITTY environment variable is
+	// used when it is KittyCapabilityUnknown.
 	Kitty KittyCapability
 
 	// TmuxPassthrough wraps Kitty sequences for tmux. Nil reads TMUX and
@@ -111,37 +140,55 @@ func cachedTerminalProbe(tmux bool) ProbeResult {
 	return renderProbe.result
 }
 
+func resolveProbedRenderMode(probe ProbeResult) RenderMode {
+	if probe.Mode != RenderAuto {
+		return probe.Mode
+	}
+	switch {
+	case probe.Kitty == KittyCapabilitySupported:
+		return RenderKitty
+	case probe.ITerm2:
+		return RenderITerm2
+	case probe.Sixel:
+		return RenderSixel
+	default:
+		return RenderGlyph
+	}
+}
+
 // Render draws img as a string of Height lines, each Width cells wide, ready
-// to write to a terminal: Kitty graphics where supported, half-block glyphs
-// elsewhere. It needs no Bubble Tea program.
+// to write to a terminal: Kitty graphics, iTerm2 inline images, or Sixel
+// graphics where supported, and half-block glyphs elsewhere. It needs no
+// Bubble Tea program.
 //
-// With RenderAuto, the first call may ask the controlling terminal whether it
-// supports Kitty graphics, turning off echo, line buffering, and signal keys
-// while it waits up to a second for the reply. A signal key such as Ctrl+C
+// With RenderAuto, the first call may ask the controlling terminal which
+// graphics protocols it supports, turning off echo, line buffering, and signal
+// keys while it waits up to a second for the reply. A signal key such as Ctrl+C
 // typed meanwhile takes effect once the terminal is restored; other keys are
-// lost. A background job is never probed. Set Mode or RenderOptions.Kitty to
-// avoid detection. Detection reads terminal input, so inside
-// a Bubble Tea program use Picture instead, and in another event loop use Probe. Detection is available on Linux,
-// macOS, and the BSDs; other platforms use glyphs unless told otherwise.
+// lost. A background job is never probed. Set Mode (for example to a completed
+// ProbeResult.Mode) or RenderOptions.Kitty to avoid detection. Detection reads
+// terminal input, so inside a Bubble Tea program use Picture instead, and in
+// another event loop use Probe. Detection is available on Linux, macOS, and
+// the BSDs; other platforms use glyphs unless told otherwise.
 //
-// cleanup deletes the Kitty image from the terminal and is never nil. Call it
+// cleanup deletes a Kitty image from the terminal and is never nil. Call it
 // when the image should disappear, typically with defer. It does nothing for
-// glyph output and is safe to call more than once. To leave the image in the
-// scrollback, as Print does, do not call it.
+// Sixel, iTerm2, and glyph output and is safe to call more than once. To leave
+// the image in the scrollback, as Print does, do not call it.
 func Render(img image.Image, opts RenderOptions) (output string, cleanup func(), err error) {
 	return render(img, opts, true)
 }
 
 // Print renders img and writes it to w, followed by a newline. The image stays
-// on screen; use Render to delete it later.
+// on screen; use Render to delete a Kitty image later.
 //
-// RenderAuto detects Kitty graphics only when w is a terminal, meaning it has
-// an Fd method, as *os.File does, that reports one. For any other writer,
-// such as a file, pipe, bytes.Buffer, or bufio.Writer, it never opens the
-// terminal: it writes glyphs, unless RenderOptions.Kitty says the destination
-// supports Kitty graphics, and sizes them from RenderOptions alone, assuming
-// an 80x24 terminal with 8x16 cells. To detect for a wrapped terminal writer,
-// give the wrapper an Fd method or write the result of Render.
+// RenderAuto detects terminal graphics support only when w is a terminal,
+// meaning it has an Fd method, as *os.File does, that reports one. For any
+// other writer, such as a file, pipe, bytes.Buffer, or bufio.Writer, it never
+// opens the terminal: it writes glyphs, unless Mode or RenderOptions.Kitty
+// selects a graphics protocol explicitly, and sizes them from RenderOptions
+// alone, assuming an 80x24 terminal with 8x16 cells. To detect for a wrapped
+// terminal writer, give the wrapper an Fd method or write the result of Render.
 func Print(w io.Writer, img image.Image, opts RenderOptions) error {
 	terminal := isTerminalWriter(w)
 	if opts.Mode == RenderAuto && opts.Kitty != KittyCapabilitySupported && !terminal {
@@ -190,25 +237,26 @@ func render(img image.Image, opts RenderOptions, terminal bool) (string, func(),
 		cellW, cellH = cachedProbeCellSize()
 	}
 
-	mode := PictureGlyph
+	var resolved RenderMode
 	switch opts.Mode {
-	case RenderGlyph:
-	case RenderKitty:
-		mode = PictureKitty
+	case RenderGlyph, RenderKitty, RenderSixel, RenderITerm2:
+		resolved = opts.Mode
 	case RenderAuto:
-		capability := opts.Kitty
-		if capability == KittyCapabilityUnknown {
-			capability = envKitty
-		}
-		if capability == KittyCapabilityUnknown {
+		switch {
+		case opts.Kitty == KittyCapabilitySupported:
+			resolved = RenderKitty
+		case opts.Kitty == KittyCapabilityUnsupported:
+			resolved = RenderGlyph
+		case envKitty == KittyCapabilitySupported:
+			resolved = RenderKitty
+		case !tmux && os.Getenv("STY") != "":
+			resolved = RenderGlyph
+		default:
 			probe := cachedTerminalProbe(tmux)
-			capability = probe.Kitty
 			if probe.CellPixelWidth > 0 && probe.CellPixelHeight > 0 {
 				cellW, cellH = probe.CellPixelWidth, probe.CellPixelHeight
 			}
-		}
-		if capability == KittyCapabilitySupported {
-			mode = PictureKitty
+			resolved = resolveProbedRenderMode(probe)
 		}
 	default:
 		return "", noop, fmt.Errorf("ntpicture: unknown render mode %d", opts.Mode)
@@ -238,12 +286,21 @@ func render(img image.Image, opts RenderOptions, terminal bool) (string, func(),
 	if opts.MaxHeight > 0 {
 		maxRows = opts.MaxHeight
 	}
-	cols, rows := renderSize(opts.Width, opts.Height, b, mode, cellW, cellH, maxCols, maxRows)
-	if err := geometryError(cols, rows, cellW, cellH, mode); err != nil {
+
+	geomMode := PictureGlyph
+	switch resolved {
+	case RenderKitty:
+		geomMode = PictureKitty
+	case RenderSixel, RenderITerm2:
+		geomMode = PictureTeaImage
+	}
+
+	cols, rows := renderSize(opts.Width, opts.Height, b, geomMode, cellW, cellH, maxCols, maxRows)
+	if err := geometryError(cols, rows, cellW, cellH, geomMode); err != nil {
 		return "", noop, err
 	}
 
-	if mode == PictureGlyph {
+	if resolved == RenderGlyph {
 		prepared := prepareGlyphSource(img, cfg, cols, rows)
 		if prepared == nil {
 			return "", noop, errors.New("ntpicture: could not prepare image")
@@ -255,6 +312,22 @@ func render(img image.Image, opts RenderOptions, terminal bool) (string, func(),
 	if prepared == nil {
 		return "", noop, errors.New("ntpicture: could not prepare image")
 	}
+
+	switch resolved {
+	case RenderSixel:
+		out, err := encodeSixelRender(prepared, cols, rows)
+		if err != nil {
+			return "", noop, err
+		}
+		return out, noop, nil
+	case RenderITerm2:
+		out, err := encodeITerm2Render(prepared, cols, rows)
+		if err != nil {
+			return "", noop, err
+		}
+		return out, noop, nil
+	}
+
 	id, err := NextImageID()
 	if err != nil {
 		return "", noop, err
@@ -275,6 +348,83 @@ func render(img image.Image, opts RenderOptions, terminal bool) (string, func(),
 		})
 	}
 	return apc + buildKittyGrid(cols, rows, id), cleanup, nil
+}
+
+func encodeSixelRender(prepared image.Image, cols, rows int) (string, error) {
+	src := imageview.Unwrap(prepared)
+	b := src.Bounds()
+	w, h := b.Dx(), b.Dy()
+	// Terminals draw Sixel in six-pixel bands and allocate space for the entire
+	// final band; trimming sub-band remainder pixels keeps the image inside its
+	// cols x rows cell box without spilling into the next row.
+	if h >= 6 {
+		h -= h % 6
+	}
+	src = normalizeSixelImage(src, w, h)
+	var buf bytes.Buffer
+	if err := new(sixel.Encoder).Encode(&buf, src); err != nil {
+		return "", fmt.Errorf("ntpicture: encode sixel: %w", err)
+	}
+	return overlayCellBox(cols, rows, ansi.SixelGraphics(0, 1, 0, buf.Bytes())), nil
+}
+
+func normalizeSixelImage(src image.Image, w, h int) image.Image {
+	b := src.Bounds()
+	if b.Min == (image.Point{}) {
+		if b.Dx() == w && b.Dy() == h {
+			return src
+		}
+		if sub, ok := src.(interface {
+			SubImage(image.Rectangle) image.Image
+		}); ok {
+			return sub.SubImage(image.Rect(0, 0, w, h))
+		}
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, w, h))
+	stdDraw.Draw(dst, dst.Rect, src, b.Min, stdDraw.Src)
+	return dst
+}
+
+func encodeITerm2Render(prepared image.Image, cols, rows int) (string, error) {
+	src := imageview.Unwrap(prepared)
+	var pngBuf bytes.Buffer
+	encoder := png.Encoder{CompressionLevel: png.BestSpeed}
+	if err := encoder.Encode(&pngBuf, src); err != nil {
+		return "", fmt.Errorf("ntpicture: encode iterm2 png: %w", err)
+	}
+	b64 := make([]byte, base64.StdEncoding.EncodedLen(pngBuf.Len()))
+	base64.StdEncoding.Encode(b64, pngBuf.Bytes())
+	seq := ansi.ITerm2(iterm2.File{
+		Inline:            true,
+		Size:              int64(pngBuf.Len()),
+		Width:             iterm2.Cells(cols),
+		Height:            iterm2.Cells(rows),
+		IgnoreAspectRatio: true,
+		DoNotMoveCursor:   true,
+		Content:           b64,
+	})
+	return overlayCellBox(cols, rows, seq), nil
+}
+
+// overlayCellBox reserves a cols x rows cell box with spaces and newlines so
+// scrollback (including inside tmux) makes room for all rows, rewinds to the
+// top-left of that box, draws seq with save/restore cursor, and leaves the
+// cursor at the bottom-right of the box just like glyph and Kitty output.
+func overlayCellBox(cols, rows int, seq string) string {
+	var out strings.Builder
+	out.WriteString(blankCellGrid(cols, rows))
+	fmt.Fprintf(&out, "\x1b[%dD", cols)
+	if rows > 1 {
+		fmt.Fprintf(&out, "\x1b[%dA", rows-1)
+	}
+	out.WriteString(ansi.SaveCursor)
+	out.WriteString(seq)
+	out.WriteString(ansi.RestoreCursor)
+	if rows > 1 {
+		fmt.Fprintf(&out, "\x1b[%dB", rows-1)
+	}
+	fmt.Fprintf(&out, "\x1b[%dC", cols)
+	return out.String()
 }
 
 // prepareGlyphSource fits img into the two-pixels-per-cell glyph raster. A
@@ -334,7 +484,8 @@ func prepareGlyphSource(img image.Image, cfg Config, cols, rows int) image.Image
 // renderSize resolves the cell rectangle. A dimension given as zero is
 // derived from the image's aspect ratio on screen and bounded by maxCols or
 // maxRows. With neither given, the image is shown at its own size (one image
-// pixel per cell column in glyphs), shrunk to fit maxCols x maxRows.
+// pixel per cell column in glyphs, or one image pixel per screen pixel in
+// graphics protocols), shrunk to fit maxCols x maxRows.
 func renderSize(width, height int, b image.Rectangle, mode PictureMode, cellW, cellH, maxCols, maxRows int) (cols, rows int) {
 	aspect := float64(b.Dy()) / float64(b.Dx()) * float64(cellW) / float64(cellH) // rows per column
 	rowsFor := func(cols int) int { return clampCells(float64(cols) * aspect) }
@@ -348,7 +499,7 @@ func renderSize(width, height int, b image.Rectangle, mode PictureMode, cellW, c
 		return min(colsFor(height), maxCols), height
 	}
 	cols = b.Dx()
-	if mode == PictureKitty {
+	if mode.highResRaster() {
 		cols = (b.Dx() + cellW - 1) / cellW
 	}
 	cols = min(cols, maxCols)

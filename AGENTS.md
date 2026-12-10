@@ -5,9 +5,10 @@ Guidance for coding agents working in this repository.
 ## What this is
 
 `nimbleterminal.dev/ntpicture` is a Go library that renders images in Bubble Tea
-v2 apps (and, through `Render`/`Print`, in any Go program), using Kitty graphics where supported and colored half-block glyphs
-elsewhere. It was extracted from NTCharts and Gloss, which (along with ntqrcode)
-are its main consumers. Develop with Go 1.27.2; the module minimum is Go 1.26.
+v2 apps (and, through `Render`/`Print`, in any Go program), using Kitty, iTerm2,
+or Sixel graphics where supported and colored half-block glyphs elsewhere. It
+was extracted from NTCharts and Gloss, which (along with ntqrcode) are its main
+consumers. Develop with Go 1.27.2; the module minimum is Go 1.26.
 
 Longer-form docs: `README.md` (API overview), `DEVELOP.md` (tooling, acceptance
 records, benchmarks, release steps), `MIGRATION.md` (extraction status and
@@ -131,8 +132,8 @@ Rendering pipeline:
 | `viewport.go` | cell window into the prepared image, no retransmission |
 | `submit.go` | atomic `Frame` submit with `Exact` |
 | `grid.go` | `GridImage` |
-| `render.go`, `render_unix.go`, `render_other.go` | `Render`/`Print`: one-shot output without Bubble Tea, with a synchronous `/dev/tty` probe |
-| `probe.go` | `Probe`: I/O-free Kitty and cell-size detection for non-Bubble Tea event loops; `Render` uses it |
+| `render.go`, `render_unix.go`, `render_other.go` | `Render`/`Print`: one-shot Kitty, iTerm2, Sixel, or glyph output without Bubble Tea, with a synchronous `/dev/tty` probe |
+| `probe.go` | `Probe`: I/O-free Kitty, iTerm2, Sixel, and cell-size detection for non-Bubble Tea event loops; `Render` uses it |
 
 ### Platform-specific code
 

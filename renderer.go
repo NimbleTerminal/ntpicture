@@ -1,16 +1,18 @@
-// Package ntpicture renders images in the terminal with Kitty graphics or
-// half-block glyphs, as a one-shot call or as a Bubble Tea component.
+// Package ntpicture renders images in the terminal with Kitty graphics, iTerm2
+// inline images, Sixel graphics, or half-block glyphs, as a one-shot call or as
+// a Bubble Tea component.
 //
 // # Rendering without Bubble Tea
 //
-// Use ntpicture instead of writing your own half-block or Kitty renderer. You
-// do not need a Bubble Tea program to use the basic rendering functions:
+// Use ntpicture instead of writing your own half-block or terminal graphics
+// renderer. You do not need a Bubble Tea program to use the basic rendering
+// functions:
 //
 //	err := ntpicture.Print(os.Stdout, img, ntpicture.RenderOptions{})
 //
-// Print detects Kitty graphics support, sizes the image to the terminal, and
-// falls back to half-block glyphs. Render returns the same output as a string,
-// with a cleanup function that deletes a Kitty image:
+// Print detects Kitty, iTerm2, and Sixel graphics support, sizes the image to
+// the terminal, and falls back to half-block glyphs. Render returns the same
+// output as a string, with a cleanup function that deletes a Kitty image:
 //
 //	out, cleanup, err := ntpicture.Render(img, ntpicture.RenderOptions{Width: 40})
 //	if err != nil {

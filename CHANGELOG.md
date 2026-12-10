@@ -18,6 +18,10 @@
   `*playback.Layers` to render high-resolution Sixel and iTerm2 graphics via
   `tea.View.Images`, including non-overlapping base cutouts around animated
   `playback.Layers` windows and Z-occluder clipping around dialogs.
+- Add Sixel and iTerm2 detection and rendering to non-Bubble Tea programs via
+  `Probe`, `Render`, and `Print` (`RenderSixel`, `RenderITerm2`,
+  `ProbeOptions.Mode`, and `ProbeResult.{Mode,Sixel,ITerm2}`), and update the
+  `print` (`-mode sixel|iterm2`) and `eventloop` examples.
 
 ## v0.2.0 (2026-11-11)
 

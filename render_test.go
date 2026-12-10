@@ -2,8 +2,10 @@ package ntpicture
 
 import (
 	"bytes"
+	"encoding/base64"
 	"image"
 	"image/color"
+	"image/png"
 	"io"
 	"math"
 	"strings"
@@ -17,6 +19,10 @@ func stubRenderTerminal(t *testing.T, probe ProbeResult, geom terminalGeometry) 
 	t.Helper()
 	t.Setenv("NT_KITTY", "")
 	t.Setenv("NT_TMUX", "0")
+	t.Setenv("TERM", "")
+	t.Setenv("TERM_PROGRAM", "")
+	t.Setenv("LC_TERMINAL", "")
+	t.Setenv("STY", "")
 	probes := new(int)
 	oldProbe, oldGeom, oldIsTerminal := probeTerminalFn, terminalGeometryFn, isTerminalFn
 	probeTerminalFn = func(bool, time.Duration) ProbeResult { *probes++; return probe }
@@ -203,6 +209,7 @@ func TestRenderSize(t *testing.T) {
 		{"height only, width bounded", 0, 10, wide, PictureGlyph, 30, 24, 30, 10},
 		{"glyph natural size", 0, 0, image.Rect(0, 0, 20, 20), PictureGlyph, 80, 24, 20, 10},
 		{"kitty natural size", 0, 0, square, PictureKitty, 80, 24, 13, 7},
+		{"tea image natural size", 0, 0, square, PictureTeaImage, 80, 24, 13, 7},
 		{"shrinks to width", 0, 0, wide, PictureGlyph, 80, 24, 80, 10},
 		{"shrinks to height", 0, 0, image.Rect(0, 0, 100, 400), PictureGlyph, 80, 10, 5, 10},
 		{"tall page in a box", 0, 0, page, PictureGlyph, 56, 22, 14, 22},
@@ -299,6 +306,17 @@ func TestPrint(t *testing.T) {
 	buf.Reset()
 	if err := Print(&buf, img, RenderOptions{Width: 4, Kitty: KittyCapabilitySupported}); err != nil || !strings.HasPrefix(buf.String(), "\x1b_G") {
 		t.Fatalf("explicit capability: %q %v", buf.String(), err)
+	}
+	buf.Reset()
+	if err := Print(&buf, img, RenderOptions{Width: 4, Mode: RenderSixel}); err != nil || !strings.Contains(buf.String(), "\x1bP0;1q") {
+		t.Fatalf("explicit sixel mode to buffer: %q %v", buf.String(), err)
+	}
+	buf.Reset()
+	if err := Print(&buf, img, RenderOptions{Width: 4, Mode: RenderITerm2}); err != nil || !strings.Contains(buf.String(), "\x1b]1337;File=") {
+		t.Fatalf("explicit iterm2 mode to buffer: %q %v", buf.String(), err)
+	}
+	if *probes != 0 {
+		t.Fatalf("explicit modes to buffer probed %d times", *probes)
 	}
 
 	// A terminal: detection runs.
@@ -415,5 +433,143 @@ func TestRenderReusesProbedCellSize(t *testing.T) {
 	}
 	if got := rows(RenderOptions{Width: 30, Mode: RenderGlyph}); got != 10 {
 		t.Fatalf("after the probe: got %d rows, want 10 for 10x30 cells", got)
+	}
+}
+
+func TestRenderSixelAndAutoDetection(t *testing.T) {
+	probes := stubRenderTerminal(t, ProbeResult{
+		Mode:            RenderSixel,
+		Kitty:           KittyCapabilityUnsupported,
+		Sixel:           true,
+		CellPixelWidth:  10,
+		CellPixelHeight: 16,
+	}, terminalGeometry{})
+
+	// Non-zero SubImage bounds verify normalizeSixelImage handles shifted origins
+	// and trims height 16 (1 row * 16 px) down to a multiple of 6 (12 px).
+	full := renderTestImage(60, 50)
+	sub := full.SubImage(image.Rect(10, 10, 50, 42))
+
+	var sink bytes.Buffer
+	out, cleanup, err := Render(sub, RenderOptions{Width: 2, Height: 1, Fit: FitFill, Output: &sink})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if *probes != 1 {
+		t.Fatalf("want 1 probe for RenderAuto sixel, got %d", *probes)
+	}
+	if !strings.Contains(out, "\x1bP0;1q\"1;1;20;12") {
+		t.Fatalf("want Sixel DCS with 20x12 band-trimmed raster, got %q", out[:min(len(out), 120)])
+	}
+	if rows := strings.Count(out, "\n") + 1; rows != 1 {
+		t.Fatalf("want 1 line for 2x1 cell box, got %d", rows)
+	}
+	cleanup()
+	cleanup()
+	if sink.Len() != 0 {
+		t.Fatalf("Sixel cleanup should be a no-op, wrote %q", sink.String())
+	}
+
+	// Explicit RenderSixel must not probe and must preserve multi-row line count.
+	probes = stubRenderTerminal(t, ProbeResult{Mode: RenderGlyph, Kitty: KittyCapabilityUnsupported}, terminalGeometry{})
+	out, _, err = Render(sub, RenderOptions{Width: 4, Height: 3, Mode: RenderSixel, CellPixelWidth: 8, CellPixelHeight: 16})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if *probes != 0 {
+		t.Fatalf("explicit RenderSixel probed %d times", *probes)
+	}
+	if rows := strings.Count(out, "\n") + 1; rows != 3 {
+		t.Fatalf("want 3 lines for 4x3 Sixel cell box, got %d", rows)
+	}
+}
+
+func TestRenderITerm2AndAutoDetection(t *testing.T) {
+	probes := stubRenderTerminal(t, ProbeResult{
+		Mode:            RenderITerm2,
+		Kitty:           KittyCapabilityUnsupported,
+		ITerm2:          true,
+		CellPixelWidth:  10,
+		CellPixelHeight: 20,
+	}, terminalGeometry{})
+
+	var sink bytes.Buffer
+	out, cleanup, err := Render(renderTestImage(40, 40), RenderOptions{Width: 4, Height: 2, Fit: FitFill, Output: &sink})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if *probes != 1 {
+		t.Fatalf("want 1 probe for RenderAuto iTerm2, got %d", *probes)
+	}
+	if rows := strings.Count(out, "\n") + 1; rows != 2 {
+		t.Fatalf("want 2 lines for 4x2 iTerm2 cell box, got %d", rows)
+	}
+	const oscPrefix = "\x1b]1337;File="
+	start := strings.Index(out, oscPrefix)
+	if start < 0 {
+		t.Fatalf("missing iTerm2 OSC 1337 sequence in %q", out[:min(len(out), 120)])
+	}
+	osc := out[start+len(oscPrefix):]
+	end := strings.Index(osc, "\a")
+	if end < 0 {
+		end = strings.Index(osc, "\x1b\\")
+	}
+	if end < 0 {
+		t.Fatalf("unterminated iTerm2 OSC 1337 sequence")
+	}
+	header, payloadB64, ok := strings.Cut(osc[:end], ":")
+	if !ok {
+		t.Fatalf("missing payload separator in iTerm2 header %q", osc[:end])
+	}
+	for _, wantParam := range []string{"inline=1", "width=4", "height=2", "preserveAspectRatio=0", "doNotMoveCursor=1"} {
+		if !strings.Contains(header, wantParam) {
+			t.Errorf("iTerm2 header %q missing %q", header, wantParam)
+		}
+	}
+	pngBytes, err := base64.StdEncoding.DecodeString(payloadB64)
+	if err != nil {
+		t.Fatalf("decode iTerm2 base64 payload: %v", err)
+	}
+	decoded, err := png.Decode(bytes.NewReader(pngBytes))
+	if err != nil {
+		t.Fatalf("decode iTerm2 PNG payload: %v", err)
+	}
+	if decoded.Bounds().Dx() != 40 || decoded.Bounds().Dy() != 40 {
+		t.Fatalf("want 40x40 iTerm2 PNG, got %v", decoded.Bounds())
+	}
+	cleanup()
+	if sink.Len() != 0 {
+		t.Fatalf("iTerm2 cleanup should be a no-op, wrote %q", sink.String())
+	}
+}
+
+func TestRenderScreenSuppressesAutoProbe(t *testing.T) {
+	probes := stubRenderTerminal(t, ProbeResult{Mode: RenderSixel, Sixel: true}, terminalGeometry{})
+	t.Setenv("STY", "1234.pts-0")
+	out, _, err := Render(renderTestImage(8, 8), RenderOptions{Width: 4, Height: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if *probes != 0 {
+		t.Fatalf("GNU screen should skip graphics probe, probed %d times", *probes)
+	}
+	if !strings.Contains(out, "▄") {
+		t.Fatalf("want glyph fallback under GNU screen, got %q", out)
+	}
+}
+
+func TestRenderModeString(t *testing.T) {
+	want := map[RenderMode]string{
+		RenderAuto:     "auto",
+		RenderGlyph:    "glyph",
+		RenderKitty:    "kitty",
+		RenderSixel:    "sixel",
+		RenderITerm2:   "iterm2",
+		RenderMode(99): "unknown",
+	}
+	for mode, name := range want {
+		if got := mode.String(); got != name {
+			t.Errorf("RenderMode(%d).String() = %q, want %q", mode, got, name)
+		}
 	}
 }

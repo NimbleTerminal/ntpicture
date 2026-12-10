@@ -4,8 +4,8 @@
 //	go run ./eventloop [image]
 //
 // The program owns the terminal and reads its input itself, so it detects
-// Kitty graphics with ntpicture.Probe, which does no I/O, and then draws with
-// ntpicture.Render. Press m to switch between Kitty graphics and glyphs, and
+// graphics support with ntpicture.Probe, which does no I/O, and then draws with
+// ntpicture.Render. Press m to switch between graphics and glyphs, and
 // q to quit.
 //
 // The loop below is the whole program. openTerminal, in terminal_native.go and
@@ -131,16 +131,17 @@ func (v *viewer) draw() error {
 		return nil
 	}
 	cols, rows := v.tty.size()
+	renderMode := v.detected.Mode
+	if v.glyphs || renderMode == picture.RenderAuto {
+		renderMode = picture.RenderGlyph
+	}
 	opts := picture.RenderOptions{
 		Width:           cols,
 		Height:          rows - 1, // the last line is the status line
-		Kitty:           v.detected.Kitty,
+		Mode:            renderMode,
 		CellPixelWidth:  v.detected.CellPixelWidth,
 		CellPixelHeight: v.detected.CellPixelHeight,
 		Output:          v.tty.out, // where cleanup deletes the image
-	}
-	if v.glyphs {
-		opts.Mode = picture.RenderGlyph
 	}
 	out, cleanup, err := picture.Render(v.img, opts)
 	if err != nil {
@@ -150,8 +151,13 @@ func (v *viewer) draw() error {
 	v.cleanup = cleanup
 
 	mode := "glyphs"
-	if !v.glyphs && v.detected.Kitty == picture.KittyCapabilitySupported {
+	switch renderMode {
+	case picture.RenderKitty:
 		mode = "Kitty graphics"
+	case picture.RenderITerm2:
+		mode = "iTerm2 graphics"
+	case picture.RenderSixel:
+		mode = "Sixel graphics"
 	}
 	// A raw terminal does not translate newlines.
 	_, err = fmt.Fprint(v.tty.out, "\x1b[2J\x1b[H", strings.ReplaceAll(out, "\n", "\r\n"), "\r\n", mode, " | m: switch mode | q: quit")

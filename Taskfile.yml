@@ -136,7 +136,8 @@ tasks:
       - for: [still, simple, grid, animation, framebuffer]
         cmd: node scripts/smoke-demo.mjs {{.ITEM}}
       - node scripts/smoke-eventloop.mjs
-      - node scripts/smoke-eventloop.mjs kitty
+      - for: [kitty, sixel, iterm2]
+        cmd: node scripts/smoke-eventloop.mjs {{.ITEM}}
       - node scripts/smoke-demo.mjs animation keep
       - node scripts/smoke-demo.mjs animation composite
       - node scripts/smoke-demo.mjs animation scroll

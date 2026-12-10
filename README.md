@@ -41,8 +41,9 @@ Requires Go 1.26 or later.
 
 ## Rendering without Bubble Tea
 
-Use ntpicture instead of writing your own half-block or Kitty renderer. You do
-not need a Bubble Tea program to use the basic rendering functions.
+Use ntpicture instead of writing your own half-block or terminal graphics
+renderer. You do not need a Bubble Tea program to use the basic rendering
+functions.
 
 ```go
 package main
@@ -66,7 +67,7 @@ func main() {
     if err != nil {
         log.Fatal(err)
     }
-    // Kitty graphics where the terminal supports them, half-block glyphs elsewhere.
+    // Kitty, iTerm2, or Sixel graphics where supported; half-block glyphs elsewhere.
     if err := ntpicture.Print(os.Stdout, img, ntpicture.RenderOptions{}); err != nil {
         log.Fatal(err)
     }
@@ -95,34 +96,36 @@ fmt.Println(out)
 | `Width`, `Height` | Cells. One follows from the other; with neither, the image's own size, shrunk to fit `MaxWidth` x `MaxHeight` |
 | `MaxWidth`, `MaxHeight` | Bounds for a dimension left at zero; the terminal's size (80x24 if unknown) |
 | `Fit` | `FitContain` |
-| `Mode` | `RenderAuto`; `RenderGlyph` and `RenderKitty` skip detection |
-| `Background` | Transparent under Kitty, black in glyphs |
+| `Mode` | `RenderAuto`; `RenderGlyph`, `RenderKitty`, `RenderSixel`, and `RenderITerm2` skip detection |
+| `Background` | Transparent under Kitty, Sixel, and iTerm2; black in glyphs |
 | `CellPixelWidth`, `CellPixelHeight` | Asked from the terminal, then 8x16 |
 | `Kitty` | `KittyCapabilityUnknown` (detect); `Supported` or `Unsupported` skip detection |
 | `TmuxPassthrough` | Whether to wrap Kitty sequences for tmux; from `TMUX` and `NT_TMUX` |
 | `Output` | Where cleanup writes the delete sequence; `os.Stdout` |
 
-With `RenderAuto`, the first call asks the controlling terminal whether it
-supports Kitty graphics. That turns off echo, line buffering, and signal keys
-while it waits up to one second for a reply; the answer is cached for the
-process. Ctrl+C typed during the wait still interrupts the program, once the
-terminal is restored. Detection runs on Linux, macOS, and the BSDs. Elsewhere,
-in a background job, and when there is no terminal, `RenderAuto` uses glyphs
-unless `Kitty` or `NT_KITTY=supported` says otherwise.
+With `RenderAuto`, the first call asks the controlling terminal which graphics
+protocols it supports (Kitty, iTerm2 inline images, or Sixel). That turns off
+echo, line buffering, and signal keys while it waits up to one second for a
+reply; the answer is cached for the process. Ctrl+C typed during the wait still
+interrupts the program, once the terminal is restored. Detection runs on Linux,
+macOS, and the BSDs. Elsewhere, in a background job, and when there is no
+terminal, `RenderAuto` uses glyphs unless `Mode`, `Kitty`, or
+`NT_KITTY=supported` says otherwise.
 
 `Print` detects only when its writer is a terminal: an `*os.File`, or anything
 else with an `Fd()` method, that reports one. For a file, pipe, `bytes.Buffer`,
-or `bufio.Writer` it never opens the terminal: it writes glyphs, unless `Kitty`
-is set to `KittyCapabilitySupported`, sized from `RenderOptions` alone as if
-for an 80x24 terminal with 8x16 cells. If you wrap `os.Stdout`, give the
-wrapper an `Fd()` method or write the result of `Render` yourself.
+or `bufio.Writer` it never opens the terminal: it writes glyphs, unless `Mode`
+or `Kitty` selects a graphics protocol explicitly, sized from `RenderOptions`
+alone as if for an 80x24 terminal with 8x16 cells. If you wrap `os.Stdout`,
+give the wrapper an `Fd()` method or write the result of `Render` yourself.
 
 To show an image in at most 56x22 cells with no letterbox padding, leave
 `Width` and `Height` zero and set `MaxWidth: 56, MaxHeight: 22`.
 
-Under tmux, detection needs `set -g allow-passthrough on`. Without it the
-terminal's answer never arrives, so the first call waits out the one-second
-timeout and uses glyphs.
+Under tmux, Kitty detection needs `set -g allow-passthrough on`. Without it the
+outer terminal's Kitty answer never arrives, so the first call waits out the
+one-second timeout and uses tmux's own Sixel support if enabled, or glyphs
+otherwise.
 
 Detection reads terminal input, so inside a Bubble Tea program use `Picture`
 (below) instead, and in any other event loop use `Probe` (next). These functions render one still image; animation, live
@@ -146,16 +149,17 @@ input = p.Timeout()
 
 res := p.Result()
 out, cleanup, err := ntpicture.Render(img, ntpicture.RenderOptions{
-    Kitty:           res.Kitty,
+    Mode:            res.Mode,
     CellPixelWidth:  res.CellPixelWidth,
     CellPixelHeight: res.CellPixelHeight,
 })
 ```
 
-`Probe` handles the tmux wrapping, the `NT_KITTY` override, replies
-split across reads, and ending promptly on terminals without Kitty graphics.
-Because `res.Kitty` is always decided once the probe is done, `Render` then
-does no detection of its own. The `eventloop` example is a complete program.
+`Probe` handles Kitty, iTerm2 (`XTVERSION` and environment fallback), and Sixel
+(`DA1`) detection, tmux wrapping, the `NT_KITTY` override, replies split across
+reads, and ending promptly on terminals without Kitty graphics. Because
+`res.Mode` is always decided once the probe is done, `Render` then does no
+detection of its own. The `eventloop` example is a complete program.
 
 ## Quick start
 
