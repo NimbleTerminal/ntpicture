@@ -12,6 +12,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	uv "github.com/charmbracelet/ultraviolet"
 	picture "nimbleterminal.dev/ntpicture"
 	"nimbleterminal.dev/ntpicture/animation"
 	"nimbleterminal.dev/ntpicture/internal/framecache"
@@ -212,7 +213,27 @@ func (c *Controller) promote() {
 		c.presented, c.submitted = c.submitted.source, nil
 	}
 }
+
+var _ uv.Drawable = (*Controller)(nil)
+
 func (c *Controller) View() string { return c.pic.View() }
+
+// Draw renders the controller's committed cell view directly onto scr within
+// area, implementing [uv.Drawable].
+func (c *Controller) Draw(scr uv.Screen, area uv.Rectangle) {
+	if c != nil {
+		c.pic.Draw(scr, area)
+	}
+}
+
+// TeaImages returns the Bubble Tea overlay descriptors for tea.View.Images when
+// the controller's picture is in PictureTeaImage mode.
+func (c *Controller) TeaImages(x, y int, occluders ...image.Rectangle) []tea.Image {
+	if c == nil {
+		return nil
+	}
+	return c.pic.TeaImages(x, y, occluders...)
+}
 func (c *Controller) cancel() {
 	c.nextDue = time.Time{}
 	if c.job != nil {
@@ -283,23 +304,27 @@ func (c *Controller) SetKittyCapability(cap picture.KittyCapability) tea.Cmd {
 	return c.presentation(c.pic.SetKittyCapability(cap))
 }
 
+// SetImageProtocol updates the picture's terminal session Bubble Tea image
+// protocol while preserving AutoMode.
+func (c *Controller) SetImageProtocol(protocol tea.ImageProtocol) tea.Cmd {
+	return c.presentation(c.pic.SetImageProtocol(protocol))
+}
+
 func (c *Controller) SetMode(mode picture.PictureMode) tea.Cmd {
 	return c.presentation(c.pic.SetMode(mode))
 }
 
-// ToggleMode switches between PictureGlyph and PictureKitty when Kitty is
-// supported, without reporting an error when Kitty is unavailable.
+// ToggleMode switches between PictureGlyph and graphics rendering
+// (PictureKitty or PictureTeaImage when supported), without reporting an error
+// when graphics are unavailable.
 func (c *Controller) ToggleMode() tea.Cmd {
 	if c == nil || c.closed {
-		return nil
-	}
-	if c.Mode() == picture.PictureGlyph && c.KittySupported() != picture.KittyCapabilitySupported {
 		return nil
 	}
 	return c.presentation(c.pic.ToggleMode())
 }
 
-// Mode reports the current rendering mode (PictureGlyph or PictureKitty).
+// Mode reports the current rendering mode (PictureGlyph, PictureKitty, or PictureTeaImage).
 func (c *Controller) Mode() picture.PictureMode { return c.pic.Mode() }
 
 // AutoMode reports whether the picture automatically selects PictureKitty or
@@ -337,6 +362,12 @@ func (c *Controller) TerminalState() picture.TerminalState {
 // terminal session.
 func (c *Controller) KittySupported() picture.KittyCapability {
 	return c.TerminalState().Kitty
+}
+
+// ImageProtocol reports the Bubble Tea image protocol of the picture's
+// terminal session.
+func (c *Controller) ImageProtocol() tea.ImageProtocol {
+	return c.TerminalState().ImageProtocol
 }
 
 // Visible reports whether the controller is currently visible.

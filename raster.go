@@ -33,7 +33,7 @@ func (p *Picture) RasterGeometry() RasterGeometry {
 	width, height := float64(p.cols)*float64(cw), float64(p.rows)*float64(ch)
 	g.DisplayAspect = width / height
 	g.Pixels = image.Pt(p.cols, 2*p.rows)
-	if p.mode == PictureKitty {
+	if p.mode.highResRaster() {
 		g.Pixels = kittyRasterPixels(width, height, p.opts.Render.KittyResolutionFactor, p.opts.Render.MaxRasterPixels)
 	}
 	return g
@@ -84,7 +84,7 @@ func (p *Picture) SetMaxRasterPixels(maxPixels int) tea.Cmd {
 	before := p.RasterGeometry().Pixels
 	beforeCap := p.opts.Render.MaxRasterPixels
 	p.opts.Render.MaxRasterPixels = maxPixels
-	if p.mode != PictureKitty || (p.RasterGeometry().Pixels == before && beforeCap == maxPixels) {
+	if !p.mode.highResRaster() || (p.RasterGeometry().Pixels == before && beforeCap == maxPixels) {
 		return nil
 	}
 	if p.RasterGeometry().Pixels == before && (p.img == nil || p.opts.Render.Crop.Empty()) {
@@ -162,7 +162,7 @@ func (p *Picture) SetResolution(factor float64) tea.Cmd {
 	before := p.RasterGeometry().Pixels
 	p.opts.Render.KittyResolutionFactor = factor
 	p.err = nil
-	if p.mode != PictureKitty || p.RasterGeometry().Pixels == before {
+	if !p.mode.highResRaster() || p.RasterGeometry().Pixels == before {
 		return nil
 	}
 	return p.changedConfig()

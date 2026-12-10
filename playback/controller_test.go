@@ -15,6 +15,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	uv "github.com/charmbracelet/ultraviolet"
 	picture "nimbleterminal.dev/ntpicture"
 	"nimbleterminal.dev/ntpicture/animation"
 )
@@ -1054,12 +1055,16 @@ type sharedPresentation interface {
 	CellPixelSize() (width, height int)
 	SetKittyCapability(picture.KittyCapability) tea.Cmd
 	KittySupported() picture.KittyCapability
+	SetImageProtocol(tea.ImageProtocol) tea.Cmd
+	ImageProtocol() tea.ImageProtocol
 	TerminalState() picture.TerminalState
 	Session() *picture.TerminalSession
 	SetMode(picture.PictureMode) tea.Cmd
 	ToggleMode() tea.Cmd
 	Mode() picture.PictureMode
 	AutoMode() bool
+	Draw(uv.Screen, uv.Rectangle)
+	TeaImages(x, y int, occluders ...image.Rectangle) []tea.Image
 	SetViewport(picture.Viewport)
 	ResetViewport()
 	Viewport() (picture.Viewport, bool)

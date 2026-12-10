@@ -56,6 +56,7 @@ var (
 	kittyProbed                atomic.Bool
 	kittySharedProbed          atomic.Bool
 	kittySharedAutoUnsupported atomic.Bool
+	legacyImageProtocol        atomic.Int32
 )
 
 // KittyCapabilityMsg reports probe resolution on the default terminal session.
@@ -138,7 +139,9 @@ func resetKittyProbeState() {
 	}
 	kittySharedProbed.Store(false)
 	kittySharedAutoUnsupported.Store(false)
+	legacyImageProtocol.Store(int32(tea.ImageProtocolAuto))
 	_ = kittySharedProbe.Swap(nil).Unlink()
+	defaultTerminalSession.resetGeometryCache()
 	kittyProbeMu.Unlock()
 }
 
@@ -288,6 +291,10 @@ func recordKittyResponse(ev uv.KittyGraphicsEvent) tea.Cmd {
 	if ev.Options.ID != kittyProbeID || string(ev.Payload) != "OK" || (defaultTerminalSession.isKittyForced() && kittySupported() != KittyCapabilitySupported) {
 		return nil
 	}
+	return recordKittyPositiveSupport()
+}
+
+func recordKittyPositiveSupport() tea.Cmd {
 	var feature tea.Cmd
 	if kittyFeatureProbed.CompareAndSwap(false, true) {
 		raw := tmuxWrap(buildKittyFeatureQueryAPC(kittyFeatureProbeID))

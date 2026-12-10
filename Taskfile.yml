@@ -102,7 +102,6 @@ tasks:
   build-wasm:
     desc: Build all browser demos
     env:
-      GOWORK: '{{.ROOT_DIR}}/wasm.work'
       GOOS: js
       GOARCH: wasm
       CGO_ENABLED: '0'
@@ -152,12 +151,12 @@ tasks:
     aliases: [wasm-test]
     desc: Test WASM and browser registry lifecycle under Node
     env:
-      GOWORK: '{{.ROOT_DIR}}/wasm.work'
       GOOS: js
       GOARCH: wasm
       CGO_ENABLED: '0'
     cmds:
-      - 'go test -mod=readonly -exec="$(go env GOROOT)/lib/wasm/go_js_wasm_exec" ./... ./examples/...'
+      - 'go test -mod=readonly -exec="$(go env GOROOT)/lib/wasm/go_js_wasm_exec" ./...'
+      - 'go -C examples test -mod=readonly -exec="$(go env GOROOT)/lib/wasm/go_js_wasm_exec" ./...'
   vulncheck-install:
     internal: true
     run: once
@@ -172,15 +171,16 @@ tasks:
         dir: examples
       - task: vulncheck-wasm
   vulncheck-wasm:
-    desc: Scan dependencies with the browser fork (requires network)
+    desc: Scan WASM dependencies (requires network)
     env:
-      GOWORK: '{{.ROOT_DIR}}/wasm.work'
       GOOS: js
       GOARCH: wasm
       CGO_ENABLED: '0'
     cmds:
       - task: vulncheck-install
-      - '"{{.ROOT_DIR}}/.task/bin/govulncheck" ./... ./examples/...'
+      - '"{{.ROOT_DIR}}/.task/bin/govulncheck" ./...'
+      - cmd: '"{{.ROOT_DIR}}/.task/bin/govulncheck" ./...'
+        dir: examples
   consumers:
     desc: Check temporary copies of local sibling consumers
     cmds: ['python3 scripts/check-consumers.py {{.CLI_ARGS}}']

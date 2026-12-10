@@ -1,8 +1,8 @@
 # Development
 
-Use Go 1.27.2 for development and CI (the module minimum is Go 1.26). Native
-dependencies use upstream Bubble Tea; `wasm.work` pins the existing browser
-fork. Generated native binaries belong in `bin/`, WASM output in `web/demos/`,
+Use Go 1.27.2 for development and CI (the module minimum is Go 1.26). Both
+native and browser WASM builds use upstream Bubble Tea (`v2.3.0+`). Generated
+native binaries belong in `bin/`, WASM output in `web/demos/`,
 and installed QA tools in `.task/bin/`; all are ignored. Do not commit browser
 build output.
 
@@ -21,15 +21,13 @@ task clean               # remove generated artifacts and installed QA tools
 Install [Go Task](https://taskfile.dev) and Node (CI uses Node 24), plus a C
 compiler for native shared memory and the race detector. `task --list-all` lists
 maintenance tasks. CI runs on Linux and macOS for their distinct shared memory
-implementations and cross-compiles Windows. Native tasks explicitly use
-`GOWORK=off`; browser tasks select `wasm.work`.
+implementations and cross-compiles Windows. Both native and browser tasks
+explicitly use `GOWORK=off`.
 
 `task vulncheck` installs the same pinned govulncheck version as ntqrcode, then
 scans native tests and the WASM dependency graph. It requires network access to
 the Go vulnerability database; failures stop CI. Dependency updates are proposed
-weekly for Go modules and Actions. Review the browser fork pin and
-`wasm.work.sum` alongside module updates; do not assume a Go module bot updates
-workspace replacements.
+weekly for Go modules and Actions.
 
 Node is needed for the WASM tests. These test the Go producer and browser
 registry lifecycle, not visual output in a browser. Native POSIX shared-memory

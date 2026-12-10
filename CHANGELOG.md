@@ -1,5 +1,24 @@
 # `ntpicture` CHANGELOG
 
+## Unreleased
+
+- Upgrade to `charm.land/bubbletea/v2` v2.3.0 (`x/ansi` v0.12.0 and refreshed
+  `ultraviolet`), adopting upstream `js/wasm` support and retiring `wasm.work`
+  and the browser Bubble Tea fork.
+- Sync `TerminalSession` with Bubble Tea's `tea.ImageSupportMsg`,
+  `uv.PixelSizeEvent`, and `tea.WindowSizeMsg` (`CSI 14 t` cell-size fallback
+  when `CSI 16 t` is absent). Add `ImageProtocol` and `SetImageProtocol` to
+  `TerminalSession`, `Picture`, `playback.Controller`, and `playback.Layers`.
+- Implement `uv.Drawable` (`Draw(scr uv.Screen, area uv.Rectangle)`) on
+  `*Picture`, `*playback.Controller`, and `*playback.Layers` for direct
+  compositing onto `uv.Screen` and `lipgloss.Canvas` while preserving
+  destination cell background colors.
+- Add `PictureTeaImage`, `Options.TeaImages`, `TeaImages(x, y int, occluders ...image.Rectangle) []tea.Image`,
+  and `SubtractRects` across `*Picture`, `*playback.Controller`, and
+  `*playback.Layers` to render high-resolution Sixel and iTerm2 graphics via
+  `tea.View.Images`, including non-overlapping base cutouts around animated
+  `playback.Layers` windows and Z-occluder clipping around dialogs.
+
 ## v0.2.0 (2026-11-11)
 
 - **Breaking:** rename the environment overrides to the shared `NT_` prefix:

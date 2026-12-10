@@ -30,6 +30,7 @@ var pictureIDs = func() *atomic.Uint32 {
 	ids.Store(rand.Uint32N(1 << 23))
 	return ids
 }()
+var pictureInstanceIDs atomic.Uint64
 
 // NextImageID allocates one fresh positive 24-bit ID, never a block of IDs.
 // Hosts mixing Picture with other image components must use the same allocator
@@ -59,11 +60,17 @@ type Options struct {
 	NextID  func() (int, error)
 	// AutoMode selects PictureKitty automatically when the picture's terminal
 	// session reports KittyCapabilitySupported (at construction or during
-	// Update) and PictureGlyph otherwise. Explicit SetMode(PictureGlyph),
-	// SetMode(PictureKitty), ToggleMode, SetTerminal, or Submit calls override
-	// automatic selection until SetMode(PictureAuto) is called. Ignored when
-	// HostGeometry is true.
+	// Update), PictureTeaImage when TeaImages is true and the session reports
+	// Sixel or iTerm2 via Bubble Tea's ImageSupportMsg, and PictureGlyph
+	// otherwise. Explicit SetMode, ToggleMode, SetTerminal, or Submit calls
+	// override automatic selection until SetMode(PictureAuto) is called.
+	// Ignored when HostGeometry is true.
 	AutoMode bool
+	// TeaImages lets AutoMode select PictureTeaImage when Kitty graphics are
+	// unavailable and the terminal session reports Sixel or iTerm2 support
+	// through Bubble Tea's ImageSupportMsg. Enable this when the host forwards
+	// TeaImages(...) into tea.View.Images.
+	TeaImages bool
 	// ClearOnReplace removes old content immediately, as required for QR codes.
 	// Otherwise the displayed picture remains until its replacement is ready.
 	ClearOnReplace bool
@@ -119,6 +126,7 @@ type ErrorMsg struct {
 // KeepOnMainScreen, and Close) so hosts can manage mixed still and animated
 // images through a small local interface.
 type Picture struct {
+	instanceID uint64
 	frameEpoch uint64
 
 	opts                  Options
@@ -128,6 +136,7 @@ type Picture struct {
 	cols, rows            int
 	visible, closed       bool
 	keptView              string
+	keptFront             *keptPlacement
 	viewport              Viewport
 	viewportSet           bool
 	img                   image.Image
@@ -162,6 +171,8 @@ type picturePlacement struct {
 	imgID       uint64
 	cacheSelect bool
 	grid        string
+	prepared    image.Image
+	teaKey      string
 	generation  uint64
 	retireAt    time.Time
 	active      atomic.Bool
@@ -263,6 +274,39 @@ type pictureReady struct {
 	medium KittyMedium
 }
 type pictureRetire struct{ owner *Picture }
+type glyphPreparedMsg struct {
+	grid     string
+	prepared image.Image
+}
+type teaImagePreparedMsg struct {
+	grid     string
+	prepared image.Image
+}
+
+func (p *Picture) autoModeFor(state TerminalState) PictureMode {
+	if state.Kitty == KittyCapabilitySupported {
+		return PictureKitty
+	}
+	if p != nil && p.opts.TeaImages && (state.ImageProtocol == tea.ImageProtocolSixel || state.ImageProtocol == tea.ImageProtocolITerm2) {
+		return PictureTeaImage
+	}
+	return PictureGlyph
+}
+
+func (p *Picture) requestImageSupportCmd() tea.Cmd {
+	if p == nil || p.closed || p.opts.HostGeometry {
+		return nil
+	}
+	if p.session().Snapshot().ImageProtocol != tea.ImageProtocolAuto {
+		return nil
+	}
+	return func() tea.Msg {
+		if p.closed {
+			return nil
+		}
+		return tea.RequestImageSupport()
+	}
+}
 
 // New creates a Picture. Terminal probing remains explicit: run Init and
 // select Kitty after affirmative detection (or enable Options.AutoMode), or
@@ -286,14 +330,24 @@ func New(opts Options) *Picture {
 	}
 	state := opts.Session.Snapshot()
 	opts.Render.CellPixelWidth, opts.Render.CellPixelHeight = state.CellPixelWidth, state.CellPixelHeight
-	if autoMode && state.Kitty == KittyCapabilitySupported {
-		mode = PictureKitty
-	}
 	// Normalize all renderer defaults once and preserve them across replacements.
 	opts.Render = normalizeConfig(opts.Render)
 	opts.Render.Background = color.RGBA64Model.Convert(opts.Render.Background)
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Picture{opts: opts, ownsSession: ownsSession, mode: mode, autoMode: autoMode, visible: true, lifetime: ctx, closeCancel: cancel}
+	pic := &Picture{
+		instanceID:  pictureInstanceIDs.Add(1),
+		opts:        opts,
+		ownsSession: ownsSession,
+		mode:        mode,
+		autoMode:    autoMode,
+		visible:     true,
+		lifetime:    ctx,
+		closeCancel: cancel,
+	}
+	if autoMode {
+		pic.mode = pic.autoModeFor(state)
+	}
+	return pic
 }
 
 func (p *Picture) Init() tea.Cmd {
@@ -302,12 +356,21 @@ func (p *Picture) Init() tea.Cmd {
 	}
 	sess := p.session()
 	cmd := sess.Init()
+	var cmds []tea.Cmd
+	if cmd != nil {
+		cmds = append(cmds, cmd)
+	}
 	if p.ownsSession {
 		if kitty := sess.Snapshot().Kitty; kitty != KittyCapabilityUnknown {
-			return tea.Batch(cmd, kittyCapabilityCommand(kitty))
+			cmds = append(cmds, kittyCapabilityCommand(kitty))
 		}
 	}
-	return cmd
+	if p.opts.TeaImages || p.mode == PictureTeaImage {
+		if req := p.requestImageSupportCmd(); req != nil {
+			cmds = append(cmds, req)
+		}
+	}
+	return tea.Batch(cmds...)
 }
 func (p *Picture) Status() Status {
 	return Status{p.generation, p.presented, !p.closed && (p.job != nil || p.dirty), p.err, p.format, p.medium}
@@ -357,6 +420,12 @@ func (p *Picture) TerminalState() TerminalState {
 // terminal session.
 func (p *Picture) KittySupported() KittyCapability {
 	return p.TerminalState().Kitty
+}
+
+// ImageProtocol reports the Bubble Tea image protocol of the picture's
+// terminal session (tea.ImageProtocolAuto before discovery).
+func (p *Picture) ImageProtocol() tea.ImageProtocol {
+	return p.TerminalState().ImageProtocol
 }
 
 // SetImage copies pixels before returning. The caller may then reuse its image.
@@ -457,13 +526,20 @@ func (p *Picture) frontNeedsPrepare() bool {
 		p.front.cfg.Crop != cfg.Crop || p.front.cfg.Background != cfg.Background {
 		return true
 	}
-	if p.mode == PictureKitty {
+	switch p.mode {
+	case PictureKitty:
 		if p.front.cfg.CellPixelWidth != cfg.CellPixelWidth ||
 			p.front.cfg.CellPixelHeight != cfg.CellPixelHeight ||
 			p.front.rasterSize != p.RasterGeometry().Pixels ||
 			p.front.cfg.KittyFormat != cfg.KittyFormat ||
 			p.front.cfg.KittyMedium != cfg.KittyMedium ||
 			p.front.cfg.KittyZ != cfg.KittyZ {
+			return true
+		}
+	case PictureTeaImage:
+		if p.front.cfg.CellPixelWidth != cfg.CellPixelWidth ||
+			p.front.cfg.CellPixelHeight != cfg.CellPixelHeight ||
+			p.front.rasterSize != p.RasterGeometry().Pixels {
 			return true
 		}
 	}
@@ -543,9 +619,13 @@ func (p *Picture) SetTerminal(kitty bool, cellWidth, cellHeight int) tea.Cmd {
 	if cellWidth <= 0 || cellHeight <= 0 {
 		return p.reportError(errors.New("ntpicture: invalid cell geometry"))
 	}
+	mode := PictureGlyph
+	if kitty {
+		mode = PictureKitty
+	}
 	oldAuto := p.autoMode
 	p.autoMode = false
-	cmd, ok := p.applyTerminalStatus(kitty, cellWidth, cellHeight)
+	cmd, ok := p.applyTerminalModeStatus(mode, cellWidth, cellHeight)
 	if !ok {
 		p.autoMode = oldAuto
 		return cmd
@@ -565,12 +645,12 @@ func (p *Picture) SetCellSize(cellWidth, cellHeight int) tea.Cmd {
 	if cellWidth <= 0 || cellHeight <= 0 {
 		return p.reportError(errors.New("ntpicture: invalid cell geometry"))
 	}
-	return p.applyTerminal(p.mode == PictureKitty, cellWidth, cellHeight)
+	return p.applyTerminalMode(p.mode, cellWidth, cellHeight)
 }
 
 // SetKittyCapability updates the picture's terminal session capability while
-// preserving AutoMode. When AutoMode is active, the picture switches between
-// PictureKitty and PictureGlyph to match the updated capability.
+// preserving AutoMode. When AutoMode is active, the picture updates its mode
+// to match the session's capabilities.
 func (p *Picture) SetKittyCapability(c KittyCapability) tea.Cmd {
 	if p == nil || p.closed {
 		return nil
@@ -586,24 +666,37 @@ func (p *Picture) SetKittyCapability(c KittyCapability) tea.Cmd {
 		return cmd
 	}
 	cw, ch := p.CellPixelSize()
-	return tea.Batch(cmd, p.applyTerminal(state.Kitty == KittyCapabilitySupported, cw, ch))
+	return tea.Batch(cmd, p.applyTerminalMode(p.autoModeFor(state), cw, ch))
 }
 
-func (p *Picture) applyTerminal(kitty bool, cellWidth, cellHeight int) tea.Cmd {
-	cmd, _ := p.applyTerminalStatus(kitty, cellWidth, cellHeight)
+// SetImageProtocol updates the picture's terminal session Bubble Tea image
+// protocol while preserving AutoMode. Passing tea.ImageProtocolAuto clears an
+// explicit override.
+func (p *Picture) SetImageProtocol(protocol tea.ImageProtocol) tea.Cmd {
+	if p == nil || p.closed {
+		return nil
+	}
+	sess := p.session()
+	cmd := sess.SetImageProtocol(protocol)
+	if !p.autoMode {
+		return cmd
+	}
+	state := sess.Snapshot()
+	cw, ch := p.CellPixelSize()
+	return tea.Batch(cmd, p.applyTerminalMode(p.autoModeFor(state), cw, ch))
+}
+
+func (p *Picture) applyTerminalMode(mode PictureMode, cellWidth, cellHeight int) tea.Cmd {
+	cmd, _ := p.applyTerminalModeStatus(mode, cellWidth, cellHeight)
 	return cmd
 }
 
-func (p *Picture) applyTerminalStatus(kitty bool, cellWidth, cellHeight int) (tea.Cmd, bool) {
+func (p *Picture) applyTerminalModeStatus(mode PictureMode, cellWidth, cellHeight int) (tea.Cmd, bool) {
 	if p.closed {
 		return nil, false
 	}
 	if cellWidth <= 0 || cellHeight <= 0 {
 		return p.reportError(errors.New("ntpicture: invalid cell geometry")), false
-	}
-	mode := PictureGlyph
-	if kitty {
-		mode = PictureKitty
 	}
 	c := &p.opts.Render
 	if mode == p.mode && cellWidth == c.CellPixelWidth && cellHeight == c.CellPixelHeight {
@@ -629,7 +722,7 @@ func (p *Picture) applyTerminalStatus(kitty bool, cellWidth, cellHeight int) (te
 }
 
 // SetMode uses the picture’s terminal session capability. Pass PictureAuto to
-// follow the session's Kitty capability automatically. Hosts with known
+// follow the session's capabilities automatically. Hosts with known
 // capability can use SetTerminal instead. An unavailable Kitty mode leaves the
 // mode unchanged.
 func (p *Picture) SetMode(mode PictureMode) tea.Cmd {
@@ -639,18 +732,22 @@ func (p *Picture) SetMode(mode PictureMode) tea.Cmd {
 	if mode == PictureAuto {
 		oldAuto := p.autoMode
 		p.autoMode = true
+		st := p.TerminalState()
 		cw, ch := p.CellPixelSize()
 		if p.opts.Session != nil {
-			st := p.opts.Session.Snapshot()
 			cw, ch = st.CellPixelWidth, st.CellPixelHeight
 		}
-		cmd, ok := p.applyTerminalStatus(p.KittySupported() == KittyCapabilitySupported, cw, ch)
+		cmd, ok := p.applyTerminalModeStatus(p.autoModeFor(st), cw, ch)
 		if !ok {
 			p.autoMode = oldAuto
+			return cmd
+		}
+		if p.opts.TeaImages {
+			return tea.Batch(cmd, p.requestImageSupportCmd())
 		}
 		return cmd
 	}
-	if mode != PictureGlyph && mode != PictureKitty {
+	if mode != PictureGlyph && mode != PictureKitty && mode != PictureTeaImage {
 		return p.reportError(errors.New("ntpicture: invalid picture mode"))
 	}
 	if mode == PictureKitty {
@@ -658,34 +755,46 @@ func (p *Picture) SetMode(mode PictureMode) tea.Cmd {
 			return p.reportError(err)
 		}
 	}
+	var supportCmd tea.Cmd
+	if mode == PictureTeaImage {
+		supportCmd = p.requestImageSupportCmd()
+	}
 	if mode == p.mode {
 		p.autoMode = false
-		return nil
+		return supportCmd
 	}
 	cw, ch := p.CellPixelSize()
 	oldAuto := p.autoMode
 	p.autoMode = false
-	cmd, ok := p.applyTerminalStatus(mode == PictureKitty, cw, ch)
+	cmd, ok := p.applyTerminalModeStatus(mode, cw, ch)
 	if !ok {
 		p.autoMode = oldAuto
+		return cmd
 	}
-	return cmd
+	return tea.Batch(cmd, supportCmd)
 }
 
-// ToggleMode switches between PictureGlyph and PictureKitty. When currently in
-// PictureGlyph, it switches to PictureKitty only if KittySupported() reports
-// KittyCapabilitySupported; otherwise it is a no-op and does not report an
-// error. Explicit toggling disables AutoMode until SetMode(PictureAuto) is called.
+// ToggleMode switches between PictureGlyph and graphics rendering
+// (PictureKitty when Kitty is supported, or PictureTeaImage when Options.TeaImages
+// is enabled and the session reports Sixel or iTerm2). When no graphics mode is
+// available, toggling from PictureGlyph is a no-op without reporting an error.
+// Explicit toggling disables AutoMode until SetMode(PictureAuto) is called.
 func (p *Picture) ToggleMode() tea.Cmd {
 	if p == nil || p.closed {
 		return nil
 	}
 	if p.mode == PictureGlyph {
-		if p.KittySupported() != KittyCapabilitySupported {
-			p.autoMode = false
-			return nil
+		if p.KittySupported() == KittyCapabilitySupported {
+			return p.SetMode(PictureKitty)
 		}
-		return p.SetMode(PictureKitty)
+		if p.opts.TeaImages {
+			proto := p.ImageProtocol()
+			if proto == tea.ImageProtocolSixel || proto == tea.ImageProtocolITerm2 {
+				return p.SetMode(PictureTeaImage)
+			}
+		}
+		p.autoMode = false
+		return nil
 	}
 	return p.SetMode(PictureGlyph)
 }
@@ -827,6 +936,9 @@ func (p *Picture) scheduleWithAborted(aborted *pictureJob) tea.Cmd {
 		imgID:       p.imgID,
 		generation:  p.generation,
 	}
+	if p.mode == PictureTeaImage {
+		placement.teaKey = fmt.Sprintf("ntpicture:%d:%d", p.instanceID, p.generation)
+	}
 	placement.active.Store(true)
 	if p.mode == PictureKitty {
 		placement.lease, placement.ownsID = lease, ownsID
@@ -881,17 +993,39 @@ func (p *Picture) scheduleWithAborted(aborted *pictureJob) tea.Cmd {
 	job.run = func() tea.Msg {
 		var frame tea.Msg
 		if ctx.Err() == nil {
-			if mode == PictureKitty {
+			switch mode {
+			case PictureKitty:
 				if cached {
 					frame = kittyFrameMsg{APC: selectFrame, Grid: buildKittyGrid(cols, rows, cfg.KittyID), Format: frontFormat, Medium: frontMedium}
 				} else if msg, ok := prepareKittyFrame(ctx, params); ok {
 					msg.APC += selectFrame
 					frame = msg
 				}
-			} else {
+			case PictureTeaImage:
+				var scratch fitScratch
+				var rendered image.Image
+				if raster.X > 0 && raster.Y > 0 {
+					rendered = prepareSourceCropWithScratch(img, cfg.Crop, cfg.Fit, raster.X, raster.Y, 1, 1, cfg.Background, cfg.Anchor, &scratch)
+				} else {
+					cpw := max(1, int(float64(cfg.CellPixelWidth)*cfg.KittyResolutionFactor))
+					cph := max(1, int(float64(cfg.CellPixelHeight)*cfg.KittyResolutionFactor))
+					rendered = prepareSourceCropWithScratch(img, cfg.Crop, cfg.Fit, cols, rows, cpw, cph, cfg.Background, cfg.Anchor, &scratch)
+				}
+				if rendered != nil {
+					frame = teaImagePreparedMsg{
+						grid:     blankCellGrid(cols, rows),
+						prepared: imageview.New(rendered),
+					}
+				}
+			default:
 				var scratch fitScratch
 				rendered := prepareSourceCropWithScratch(img, cfg.Crop, cfg.Fit, cols, rows, 1, 2, cfg.Background, cfg.Anchor, &scratch)
-				frame = string(appendGlyph(nil, rendered))
+				if rendered != nil {
+					frame = glyphPreparedMsg{
+						grid:     string(appendGlyph(nil, rendered)),
+						prepared: imageview.New(rendered),
+					}
+				}
 			}
 		}
 		return picturePrepared{p, job, frame}
@@ -905,14 +1039,14 @@ func (p *Picture) scheduleWithAborted(aborted *pictureJob) tea.Cmd {
 func (p *Picture) Update(msg tea.Msg) tea.Cmd {
 	if p.opts.HostGeometry {
 		switch msg.(type) {
-		case uv.CellSizeEvent, uv.KittyGraphicsEvent, terminalSessionTick, terminalFeatureTick, kittyProbeTickMsg, TerminalSessionMsg, KittyCapabilityMsg:
+		case uv.CellSizeEvent, uv.PixelSizeEvent, tea.WindowSizeMsg, tea.ImageSupportMsg, uv.KittyGraphicsEvent, terminalSessionTick, terminalFeatureTick, kittyProbeTickMsg, TerminalSessionMsg, KittyCapabilityMsg:
 			return nil
 		}
 	}
 	sess := p.session()
 	terminal := false
 	switch v := msg.(type) {
-	case uv.CellSizeEvent, uv.KittyGraphicsEvent, terminalSessionTick, terminalFeatureTick, kittyProbeTickMsg:
+	case uv.CellSizeEvent, uv.PixelSizeEvent, tea.WindowSizeMsg, tea.ImageSupportMsg, uv.KittyGraphicsEvent, terminalSessionTick, terminalFeatureTick, kittyProbeTickMsg:
 		terminal = true
 	case TerminalSessionMsg:
 		if v.Session != sess {
@@ -928,11 +1062,11 @@ func (p *Picture) Update(msg tea.Msg) tea.Cmd {
 		}
 		sess.setKitty(v.Capability)
 		state := sess.Snapshot()
-		kitty := p.mode == PictureKitty
+		mode := p.mode
 		if p.autoMode {
-			kitty = state.Kitty == KittyCapabilitySupported
+			mode = p.autoModeFor(state)
 		}
-		return p.applyTerminal(kitty, state.CellPixelWidth, state.CellPixelHeight)
+		return p.applyTerminalMode(mode, state.CellPixelWidth, state.CellPixelHeight)
 	}
 	if terminal {
 		beforeKitty := sess.Snapshot().Kitty
@@ -941,11 +1075,11 @@ func (p *Picture) Update(msg tea.Msg) tea.Cmd {
 		if p.ownsSession && state.Kitty != beforeKitty && state.Kitty != KittyCapabilityUnknown {
 			cmd = tea.Batch(cmd, kittyCapabilityCommand(state.Kitty))
 		}
-		kitty := p.mode == PictureKitty
+		mode := p.mode
 		if p.autoMode {
-			kitty = state.Kitty == KittyCapabilitySupported
+			mode = p.autoModeFor(state)
 		}
-		return tea.Batch(cmd, p.applyTerminal(kitty, state.CellPixelWidth, state.CellPixelHeight))
+		return tea.Batch(cmd, p.applyTerminalMode(mode, state.CellPixelWidth, state.CellPixelHeight))
 	}
 	switch v := msg.(type) {
 	case picturePrepared:
@@ -969,8 +1103,17 @@ func (p *Picture) Update(msg tea.Msg) tea.Cmd {
 			}
 			return tea.Batch(cleanup, sched)
 		}
-		if text, ok := v.frame.(string); ok {
-			j.placement.grid = text
+		switch f := v.frame.(type) {
+		case glyphPreparedMsg:
+			j.placement.grid = f.grid
+			j.placement.prepared = f.prepared
+			return p.commit(j, p.opts.Render.KittyFormat, KittyMediumDirect)
+		case teaImagePreparedMsg:
+			j.placement.grid = f.grid
+			j.placement.prepared = f.prepared
+			return p.commit(j, p.opts.Render.KittyFormat, KittyMediumDirect)
+		case string:
+			j.placement.grid = f
 			return p.commit(j, p.opts.Render.KittyFormat, KittyMediumDirect)
 		}
 		f, ok := v.frame.(kittyFrameMsg)
@@ -1084,7 +1227,7 @@ func (p *Picture) commit(j *pictureJob, format KittyFormat, medium KittyMedium) 
 			j.placement.kittyShared = old.kittyShared
 			old.kittyShared = &kittySharedState{}
 		}
-		if p.opts.RetireDelay < 0 || p.mode == PictureGlyph {
+		if p.opts.RetireDelay < 0 || p.mode != PictureKitty {
 			cleanup = p.retirePlacement(old)
 		} else {
 			old.retireAt = time.Now().Add(p.opts.RetireDelay)
@@ -1338,6 +1481,23 @@ func (p *Picture) keep(retransmit bool) tea.Cmd {
 	p.cancelRestore()
 	p.keptView = p.View()
 	front := p.front
+	if front != nil && p.visible && p.cols > 0 && p.rows > 0 {
+		p.keptFront = &keptPlacement{
+			displayPlacement: displayPlacement{
+				mode:       front.mode,
+				background: front.cfg.Background,
+				kittyID:    front.cfg.KittyID,
+				cols:       front.cols,
+				rows:       front.rows,
+				prepared:   front.prepared,
+				teaKey:     front.teaKey,
+			},
+			layoutCols:  p.cols,
+			layoutRows:  p.rows,
+			viewport:    p.viewport,
+			viewportSet: p.viewportSet,
+		}
+	}
 	p.front = nil // Close must never delete the kept terminal ID.
 	cleanup := p.Close()
 	if front == nil || front.mode != PictureKitty {

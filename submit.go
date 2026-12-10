@@ -43,12 +43,9 @@ func (p *Picture) Submit(f Frame) tea.Cmd {
 	autoMode := f.Mode == PictureAuto
 	mode := f.Mode
 	if autoMode {
-		mode = PictureGlyph
-		if p.KittySupported() == KittyCapabilitySupported {
-			mode = PictureKitty
-		}
+		mode = p.autoModeFor(p.TerminalState())
 	}
-	if mode != PictureGlyph && mode != PictureKitty {
+	if mode != PictureGlyph && mode != PictureKitty && mode != PictureTeaImage {
 		return p.failSubmission(errors.New("ntpicture: invalid picture mode"))
 	}
 	if f.Image != nil {
@@ -79,7 +76,7 @@ func (p *Picture) Submit(f Frame) tea.Cmd {
 	}
 	if p.ownsSession && p.opts.Session != nil {
 		p.opts.Session.setCellSize(f.CellWidth, f.CellHeight)
-		if !autoMode {
+		if !autoMode && mode != PictureTeaImage {
 			p.opts.Session.setTerminalKitty(mode == PictureKitty)
 		}
 	}

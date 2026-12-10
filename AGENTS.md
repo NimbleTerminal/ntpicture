@@ -15,9 +15,10 @@ consumer migration), `CHANGELOG.md`.
 
 ## Commands
 
-All tasks run through [Go Task](https://taskfile.dev) (`Taskfile.yml`). Native
-tasks set `GOWORK=off`; browser tasks use `wasm.work`. Do not run bare `go`
-commands from the root with a workspace active.
+All tasks run through [Go Task](https://taskfile.dev) (`Taskfile.yml`) with
+`GOWORK=off` for both native and browser WASM builds (Bubble Tea v2.3.0+
+supports `js/wasm` upstream). Do not run bare `go` commands from the root with
+an unrelated workspace active.
 
 ```sh
 task ci                  # full gate, same as GitHub Actions (vulncheck needs network)
@@ -40,7 +41,7 @@ Single tests:
 ```sh
 GOWORK=off go test -mod=readonly -run 'TestPictureCoalescesAndCancelsQueuedWork' .
 GOWORK=off go test -mod=readonly -race ./animation ./playback   # no shared memory needed
-GOWORK=$PWD/wasm.work GOOS=js GOARCH=wasm CGO_ENABLED=0 \
+GOWORK=off GOOS=js GOARCH=wasm CGO_ENABLED=0 \
   go test -mod=readonly -exec="$(go env GOROOT)/lib/wasm/go_js_wasm_exec" \
   -run 'TestBrowserObject' ./internal/kittyshm
 ```
@@ -67,21 +68,17 @@ Gloss, ntqrcode, booba) and are not part of `task ci`.
 
 ## Module layout
 
-Two Go modules plus a workspace file:
+Two Go modules:
 
 - **Root module** (`nimbleterminal.dev/ntpicture`): the library. Uses upstream
-  Bubble Tea. Never add local sibling `replace` directives here.
+  Bubble Tea (`v2.3.0+`, which supports native and `js/wasm` directly). Never
+  add local sibling `replace` directives here.
 - **`examples/`** (separate module): the five demos, which depend on `booba`
   so the library does not, plus two programs without Bubble Tea: `print`
   (`Render`/`Print`, native only) and `eventloop` (`Probe` in a hand-written
   input loop). It `replace`s ntpicture with `..` to test unreleased
   changes. Each demo runs natively and as WASM via `booba.Run`; `eventloop`
   instead implements booba's JavaScript bridge itself in `terminal_js.go`.
-- **`wasm.work`**: browser builds only. Pins a browser-capable fork of Bubble Tea
-  (`neomantra/bubbletea/v2`). The fork's `@latest` does not compile for
-  js/wasm; keep the pinned revision until a newer one passes `task check-site`.
-  Dependabot does not update `wasm.work` or `wasm.work.sum`; review them with
-  module updates.
 
 Generated output is ignored: `bin/`, `dist/`, `web/demos/`, `web/booba/`,
 `web/ntwebterm/`, `.task/`. Never commit browser build output.
@@ -107,7 +104,8 @@ replacement:
   borrower must never delete the still-displayed image. The `active`,
   `overwritten`, and `outputDone` fields order preparation, raw APC output, and
   cleanup.
-- Terminal messages (`uv.CellSizeEvent`, `uv.KittyGraphicsEvent`,
+- Terminal messages (`uv.CellSizeEvent`, `uv.PixelSizeEvent`,
+  `tea.WindowSizeMsg`, `tea.ImageSupportMsg`, `uv.KittyGraphicsEvent`,
   `KittyCapabilityMsg`, `TerminalSessionMsg`) route to the Picture's
   `TerminalSession`.
 
@@ -124,6 +122,8 @@ Rendering pipeline:
 | `renderer.go` | `Config`, modes, fit enums, prepare params |
 | `fit.go` | resampling, incl. the `coverTo` Scale-vs-Transform strategy (see DEVELOP.md) |
 | `glyph.go` | half-block output, two pixel rows per cell |
+| `draw.go` | `uv.Drawable` cell-buffer compositing, preserving destination `Style.Bg` |
+| `tea_image.go` | `PictureTeaImage` overlay descriptors for `tea.View.Images` and `SubtractRects` Z-occluder clipping |
 | `kitty.go`, `kitty_payload.go` | APC encoding: PNG, RGBA, zlib |
 | `kitty_shared_memory.go` | POSIX shm natively, `globalThis.ghosttyKittySharedMemory` in the browser, direct fallback |
 | `kitty_capability.go` | probing |
@@ -181,9 +181,9 @@ keeps the root free of exported legacy surface without an import cycle.
   `Composite` under Kitty by sending the base once and updating only
   cell-aligned animated windows; under glyphs it animates the flattened image.
 - `*Picture`, `*Controller`, and `*Layers` share one presentation method set
-  (`Init`, `Update`, `View`, `SetSize`, terminal/mode setters, viewport,
-  visibility, `Stop`, `Keep`, `KeepOnMainScreen`, `Close`). Keep them in sync
-  when adding lifecycle methods, and update the README's list.
+  (`Init`, `Update`, `View`, `Draw`, `TeaImages`, `SetSize`, terminal/mode
+  setters, viewport, visibility, `Stop`, `Keep`, `KeepOnMainScreen`, `Close`).
+  Keep them in sync when adding lifecycle methods, and update the README's list.
 
 ### Examples and browser site
 

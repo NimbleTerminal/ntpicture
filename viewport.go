@@ -71,6 +71,9 @@ func (p *Picture) renderViewport(v Viewport) string {
 		return ""
 	}
 	front := p.front
+	if front.mode == PictureTeaImage {
+		return blankCellGrid(rect.Dx(), rect.Dy())
+	}
 	var lines []string
 	if front.mode != PictureKitty {
 		lines = strings.Split(front.grid, "\n")

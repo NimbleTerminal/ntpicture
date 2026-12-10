@@ -8,7 +8,9 @@
 
 Show still images, GIF/WebP animations, and live framebuffers in a
 [Bubble Tea v2](https://github.com/charmbracelet/bubbletea) app. ntpicture uses
-Kitty graphics where available and colored half-block glyphs everywhere else.
+Kitty graphics where available, bridges Sixel and iTerm2 inline graphics through
+Bubble Tea's `View.Images`, and falls back to colored half-block glyphs
+everywhere else.
 
 No Bubble Tea program yet? `ntpicture.Print(os.Stdout, img, ntpicture.RenderOptions{})`
 shows an image from any Go program: see
@@ -238,6 +240,32 @@ scaling at all.
 See [examples/framebuffer](./examples/framebuffer/README.md) for a complete
 producer.
 
+### Compositing, Sixel, and iTerm2 (`Draw` and `TeaImages`)
+
+`Picture`, `playback.Controller`, and `playback.Layers` implement `uv.Drawable`
+(`Draw(scr uv.Screen, area uv.Rectangle)`) and can also emit Bubble Tea overlay
+descriptors (`TeaImages(x, y int, occluders ...image.Rectangle) []tea.Image`):
+
+- **Cell-plane compositing (`Draw`):** draws Kitty placeholder cells or blended
+  half-block cells directly into a `uv.Screen` (such as `lipgloss.Canvas`)
+  without an ANSI parse round-trip, preserving destination cell background
+  colors behind transparent pixels. Higher-Z layers drawn afterward occlude
+  cells naturally.
+- **Overlay-plane bridge (`Options.TeaImages` and `TeaImages`):** with
+  `Options{AutoMode: true, TeaImages: true}`, `Picture` keeps `ntpicture`'s
+  shared-memory/`StableID` Kitty path when Kitty is supported, switches to
+  `PictureTeaImage` when Bubble Tea's `tea.ImageSupportMsg` reports Sixel or
+  iTerm2, and uses half-blocks elsewhere. Pass any higher-Z modal bounds as
+  `occluders` (or clip directly with `SubtractRects`) so Sixel/iTerm2 overlays
+  cut cleanly around dialogs.
+
+```go
+pic.Draw(canvas, area)
+v := tea.NewView(canvas.Render())
+v.Images = append(v.Images, pic.TeaImages(area.Min.X, area.Min.Y, modalRect)...)
+return v
+```
+
 ### Stop, keep, and close
 
 - `SetVisible(false)` removes placements but keeps the source.
@@ -266,9 +294,11 @@ cmd := tea.Batch(a.Init(), b.Init()) // one probe
 ```
 
 If the host already knows the terminal's capabilities, call
-`SetTerminal(kitty, cellWidth, cellHeight)`, `SetCellSize`, or
-`SetKittyCapability`; these skip probing. `ToggleMode()` switches between glyphs
-and Kitty when Kitty is supported.
+`SetTerminal(kitty, cellWidth, cellHeight)`, `SetCellSize`,
+`SetKittyCapability`, or `SetImageProtocol`; these skip probing. Forwarding
+Bubble Tea's `tea.ImageSupportMsg` and `uv.PixelSizeEvent` also updates the
+session automatically. `ToggleMode()` switches between glyphs and graphics
+(`PictureKitty` or `PictureTeaImage`) when supported.
 
 With `AutoMode`, pictures use glyphs until the terminal confirms Kitty support.
 Explicitly disabling Kitty skips its probes. Close a shared session on shutdown
@@ -335,11 +365,11 @@ For terminal frame caching and its memory limit, see
 ### Mixing stills and animations
 
 `*ntpicture.Picture`, `*playback.Controller`, and `*playback.Layers` share one
-presentation method set: `Init`, `Update`, `View`, sizing, terminal, mode,
-viewport, visibility, `Stop`, `Keep`, `KeepOnMainScreen`, and `Close`. A
-document or list can hold any of them behind a small interface of its own.
-[examples/animation/scroll.go](./examples/animation/scroll.go) scrolls a
-document of mixed images this way.
+presentation method set: `Init`, `Update`, `View`, `Draw`, `TeaImages`, sizing,
+terminal, mode, viewport, visibility, `Stop`, `Keep`, `KeepOnMainScreen`, and
+`Close`. A document or list can hold any of them behind a small interface of
+its own. [examples/animation/scroll.go](./examples/animation/scroll.go) scrolls
+a document of mixed images this way.
 
 ## Sandboxed decoding
 

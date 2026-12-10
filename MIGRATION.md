@@ -381,10 +381,10 @@ but do not install it in NTCharts.
   go-import metadata before tagging. A local replace directive is not a release
   validation; verify module resolution from a clean consumer outside the
   workspace.
-- Browser builds still require wasm.work's explicit Bubble Tea replacement:
-  `github.com/neomantra/bubbletea/v2 v2.0.0-20261020122444-536722b0bdb6`. Keep
-  that pin and its bridge checks until an upstream/browser-compatible
-  replacement passes the demo and visual matrix. Native builds use upstream.
+- Browser builds now compile directly against upstream `charm.land/bubbletea/v2`
+  v2.3.0+ (`wasm.work` and the `neomantra/bubbletea/v2` replacement have been
+  retired). Keep running `task check-site` and visual acceptance across demo
+  and dependency updates.
 
 ## Remaining architecture work
 

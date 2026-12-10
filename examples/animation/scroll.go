@@ -10,6 +10,7 @@ import (
 
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
+	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 	picture "nimbleterminal.dev/ntpicture"
 	"nimbleterminal.dev/ntpicture/animation"
@@ -23,6 +24,8 @@ type scrollablePicture interface {
 	Init() tea.Cmd
 	Update(tea.Msg) tea.Cmd
 	View() string
+	Draw(uv.Screen, uv.Rectangle)
+	TeaImages(x, y int, occluders ...image.Rectangle) []tea.Image
 	SetSize(cols, rows int) tea.Cmd
 	Size() (cols, rows int)
 	SetTerminal(kitty bool, cellWidth, cellHeight int) tea.Cmd
@@ -30,6 +33,8 @@ type scrollablePicture interface {
 	CellPixelSize() (width, height int)
 	SetKittyCapability(picture.KittyCapability) tea.Cmd
 	KittySupported() picture.KittyCapability
+	SetImageProtocol(tea.ImageProtocol) tea.Cmd
+	ImageProtocol() tea.ImageProtocol
 	TerminalState() picture.TerminalState
 	Session() *picture.TerminalSession
 	SetMode(picture.PictureMode) tea.Cmd

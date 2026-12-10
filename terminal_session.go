@@ -22,6 +22,9 @@ import (
 // Background, fit, encoding, and selection of glyph/Kitty remain picture policy.
 type TerminalOptions struct {
 	Kitty, SharedMemory KittyCapability
+	// ImageProtocol sets the Bubble Tea image protocol when already known by
+	// the host. ImageProtocolAuto leaves it to discovery via tea.ImageSupportMsg.
+	ImageProtocol tea.ImageProtocol
 	// VirtualPlacement overrides U=1 feature detection for Unicode placeholders.
 	VirtualPlacement KittyCapability
 	// FrameEdits, FrameAppend and FrameSelect override separate Kitty feature
@@ -35,6 +38,7 @@ type TerminalOptions struct {
 // SharedMemory describes terminal support, not guaranteed local allocation.
 type TerminalState struct {
 	Kitty, SharedMemory                  KittyCapability
+	ImageProtocol                        tea.ImageProtocol
 	VirtualPlacement                     KittyCapability
 	FrameEdits, FrameAppend, FrameSelect KittyCapability
 	CellPixelWidth, CellPixelHeight      int
@@ -67,6 +71,10 @@ type TerminalSession struct {
 	started                   bool
 	closed                    atomic.Bool
 	kittyForced, sharedForced bool
+	protocolForced            bool
+	cellReported              bool
+	winCols, winRows          int
+	pxWidth, pxHeight         int
 	probeID                   int
 	featureSent               bool
 	virtualForced             bool
@@ -85,12 +93,108 @@ func defaultSession() *TerminalSession {
 	return defaultTerminalSession
 }
 
+func validTeaImageProtocol(p tea.ImageProtocol) bool {
+	switch p {
+	case tea.ImageProtocolAuto, tea.ImageProtocolHalfBlocks, tea.ImageProtocolKitty, tea.ImageProtocolSixel, tea.ImageProtocolITerm2:
+		return true
+	}
+	return false
+}
+
+func (s *TerminalSession) resetGeometryCache() {
+	if s.legacy {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+	}
+	s.protocolForced = false
+	s.cellReported = false
+	s.winCols, s.winRows = 0, 0
+	s.pxWidth, s.pxHeight = 0, 0
+}
+
 func (s *TerminalSession) setCellSize(w, h int) {
 	if s.legacy {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 	}
 	s.state.CellPixelWidth, s.state.CellPixelHeight = w, h
+}
+
+func (s *TerminalSession) recordCellSizeReport(w, h int) {
+	if s.legacy {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+	}
+	s.cellReported = true
+	s.state.CellPixelWidth, s.state.CellPixelHeight = w, h
+}
+
+func (s *TerminalSession) isCellReported() bool {
+	if s.legacy {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+	}
+	return s.cellReported
+}
+
+func (s *TerminalSession) recordWindowSize(cols, rows int) {
+	if cols <= 0 || rows <= 0 {
+		return
+	}
+	if s.legacy {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+	}
+	s.winCols, s.winRows = cols, rows
+	if !s.cellReported && s.pxWidth >= cols && s.pxHeight >= rows {
+		s.state.CellPixelWidth, s.state.CellPixelHeight = s.pxWidth/cols, s.pxHeight/rows
+	}
+}
+
+func (s *TerminalSession) recordPixelSize(width, height int) {
+	if width <= 0 || height <= 0 {
+		return
+	}
+	if s.legacy {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+	}
+	s.pxWidth, s.pxHeight = width, height
+	if !s.cellReported && s.winCols > 0 && s.winRows > 0 && width >= s.winCols && height >= s.winRows {
+		s.state.CellPixelWidth, s.state.CellPixelHeight = width/s.winCols, height/s.winRows
+	}
+}
+
+func (s *TerminalSession) setImageProtocolObserved(p tea.ImageProtocol) {
+	if s.legacy {
+		s.mu.Lock()
+		forced := s.protocolForced
+		s.mu.Unlock()
+		if !forced {
+			legacyImageProtocol.Store(int32(p))
+		}
+		return
+	}
+	if !s.protocolForced {
+		s.state.ImageProtocol = p
+	}
+}
+
+func (s *TerminalSession) setImageProtocol(p tea.ImageProtocol) {
+	if s == nil || s.closed.Load() {
+		return
+	}
+	forced := p != tea.ImageProtocolAuto
+	if s.legacy {
+		ensureLegacyEnv()
+		s.mu.Lock()
+		s.protocolForced = forced
+		s.mu.Unlock()
+		legacyImageProtocol.Store(int32(p))
+		return
+	}
+	s.state.ImageProtocol = p
+	s.protocolForced = forced
 }
 
 func (s *TerminalSession) setKittyForced(forced bool) {
@@ -157,9 +261,14 @@ func envTerminalConfig() (tmux bool, kitty KittyCapability, kittyForced bool) {
 // NewTerminalSession snapshots environment defaults; subsequent package-level
 // overrides affect only the compatibility session. Call Init to start discovery.
 func NewTerminalSession(opts TerminalOptions) *TerminalSession {
+	protocol := opts.ImageProtocol
+	if !validTeaImageProtocol(protocol) {
+		protocol = tea.ImageProtocolAuto
+	}
 	s := &TerminalSession{state: TerminalState{
-		Kitty: opts.Kitty, SharedMemory: opts.SharedMemory, VirtualPlacement: opts.VirtualPlacement,
-		FrameEdits: opts.FrameEdits, FrameAppend: opts.FrameAppend, FrameSelect: opts.FrameSelect,
+		Kitty: opts.Kitty, SharedMemory: opts.SharedMemory, ImageProtocol: protocol,
+		VirtualPlacement: opts.VirtualPlacement,
+		FrameEdits:       opts.FrameEdits, FrameAppend: opts.FrameAppend, FrameSelect: opts.FrameSelect,
 		CellPixelWidth: opts.CellPixelWidth, CellPixelHeight: opts.CellPixelHeight,
 	}}
 	if s.state.CellPixelWidth <= 0 {
@@ -178,6 +287,7 @@ func NewTerminalSession(opts TerminalOptions) *TerminalSession {
 	}
 	s.kittyForced = s.state.Kitty != KittyCapabilityUnknown
 	s.sharedForced = s.state.SharedMemory != KittyCapabilityUnknown
+	s.protocolForced = protocol != tea.ImageProtocolAuto
 	s.virtualForced = opts.VirtualPlacement != KittyCapabilityUnknown
 	for i, cap := range s.state.frameCapabilities() {
 		s.frameForced[i] = *cap != KittyCapabilityUnknown
@@ -196,6 +306,7 @@ func (s *TerminalSession) Snapshot() TerminalState {
 		s.mu.Unlock()
 		state.Kitty = kittySupported()
 		state.SharedMemory = KittyCapability(kittySharedCap.Load())
+		state.ImageProtocol = tea.ImageProtocol(legacyImageProtocol.Load())
 		state.VirtualPlacement = KittyCapability(kittyVirtualCap.Load())
 		for i, cap := range state.frameCapabilities() {
 			*cap = KittyCapability(kittyFrameCaps[i].Load())
@@ -289,7 +400,50 @@ func (s *TerminalSession) Update(msg tea.Msg) tea.Cmd {
 		if v.Width <= 0 || v.Height <= 0 {
 			return nil
 		}
-		s.setCellSize(v.Width, v.Height)
+		s.recordCellSizeReport(v.Width, v.Height)
+	case uv.PixelSizeEvent:
+		if v.Width <= 0 || v.Height <= 0 {
+			return nil
+		}
+		s.recordPixelSize(v.Width, v.Height)
+	case tea.WindowSizeMsg:
+		if v.Width <= 0 || v.Height <= 0 {
+			return nil
+		}
+		s.recordWindowSize(v.Width, v.Height)
+	case tea.ImageSupportMsg:
+		if !validTeaImageProtocol(v.Protocol) || v.Protocol == tea.ImageProtocolAuto {
+			return nil
+		}
+		s.setImageProtocolObserved(v.Protocol)
+		if v.CellWidth > 0 && v.CellHeight > 0 && !s.isCellReported() {
+			s.setCellSize(v.CellWidth, v.CellHeight)
+		}
+		if v.Protocol == tea.ImageProtocolKitty {
+			if s.legacy {
+				if !s.isKittyForced() || kittySupported() == KittyCapabilitySupported {
+					kittyVirtualCap.CompareAndSwap(int32(KittyCapabilityUnknown), int32(KittyCapabilitySupported))
+					legacy = recordKittyPositiveSupport()
+				}
+			} else if !s.isKittyForced() || s.state.Kitty == KittyCapabilitySupported {
+				if !s.isKittyForced() {
+					s.state.Kitty = KittyCapabilitySupported
+				}
+				if !s.virtualForced && s.state.VirtualPlacement == KittyCapabilityUnknown {
+					s.state.VirtualPlacement = KittyCapabilitySupported
+				}
+				if s.started && !s.featureSent && s.needsFeatureQueries() {
+					s.featureSent = true
+					raw := s.featureQueries()
+					feature = tea.Sequence(func() tea.Msg {
+						if s.closed.Load() {
+							return nil
+						}
+						return tea.RawMsg{Msg: raw}
+					}, tea.Tick(kittyProbeTimeout, func(time.Time) tea.Msg { return terminalFeatureTick{s} }))
+				}
+			}
+		}
 	case uv.KittyGraphicsEvent:
 		if s.legacy {
 			legacy = recordKittyResponse(v)
@@ -387,7 +541,22 @@ func (s *TerminalSession) SetCellSize(width, height int) tea.Cmd {
 		return nil
 	}
 	before := s.Snapshot()
-	s.setCellSize(width, height)
+	s.recordCellSizeReport(width, height)
+	if before != s.Snapshot() {
+		return s.notification()
+	}
+	return nil
+}
+
+// SetImageProtocol updates the session's Bubble Tea image protocol and emits
+// TerminalSessionMsg if the snapshot changed. Passing tea.ImageProtocolAuto
+// clears an explicit override.
+func (s *TerminalSession) SetImageProtocol(protocol tea.ImageProtocol) tea.Cmd {
+	if s == nil || s.closed.Load() || !validTeaImageProtocol(protocol) {
+		return nil
+	}
+	before := s.Snapshot()
+	s.setImageProtocol(protocol)
 	if before != s.Snapshot() {
 		return s.notification()
 	}

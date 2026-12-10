@@ -44,10 +44,30 @@ import (
 type PictureMode int8
 
 const (
-	PictureGlyph PictureMode = iota // Universal half-block ANSI
-	PictureKitty                    // High-res Kitty graphics protocol
-	PictureAuto                     // Select PictureKitty when session supports Kitty, otherwise PictureGlyph
+	PictureGlyph    PictureMode = iota // Universal half-block ANSI
+	PictureKitty                       // High-res Kitty graphics protocol
+	PictureAuto                        // Select PictureKitty (or PictureTeaImage when Options.TeaImages is set) automatically, otherwise PictureGlyph
+	PictureTeaImage                    // High-res Bubble Tea View.Images overlay (Sixel, iTerm2, etc.)
 )
+
+func (m PictureMode) String() string {
+	switch m {
+	case PictureGlyph:
+		return "glyph"
+	case PictureKitty:
+		return "kitty"
+	case PictureAuto:
+		return "auto"
+	case PictureTeaImage:
+		return "tea-image"
+	default:
+		return "unknown"
+	}
+}
+
+func (m PictureMode) highResRaster() bool {
+	return m == PictureKitty || m == PictureTeaImage
+}
 
 // FitMode controls how the source image is mapped onto the cell rectangle.
 // The zero value is FitContain. Out-of-range values are treated as FitContain.

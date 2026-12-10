@@ -56,6 +56,12 @@ type Layers struct {
 	viewport         picture.Viewport
 	viewportOn       bool
 	keptView         string
+	kept             bool
+	keptCols         int
+	keptRows         int
+	keptViewport     picture.Viewport
+	keptViewportOn   bool
+	keptOverlays     []keptLayerOverlay
 
 	layoutGen         uint64
 	baseTargetGen     uint64
@@ -100,13 +106,22 @@ func NewLayers(composite *animation.Composite, options Options) *Layers {
 	options.Picture.Session = base.Session()
 	state := base.Session().Snapshot()
 	cw, ch := state.CellPixelWidth, state.CellPixelHeight
-	var mode picture.PictureMode
-	if (explicitSession || (options.Picture.AutoMode && !options.Picture.HostGeometry)) && state.Kitty == picture.KittyCapabilitySupported {
-		mode = picture.PictureKitty
+	mode := base.Mode()
+	if explicitSession && !options.Picture.AutoMode {
+		if state.Kitty == picture.KittyCapabilitySupported {
+			mode = picture.PictureKitty
+		} else if options.Picture.TeaImages && (state.ImageProtocol == tea.ImageProtocolSixel || state.ImageProtocol == tea.ImageProtocolITerm2) {
+			mode = picture.PictureTeaImage
+		}
 	}
-	if mode == picture.PictureKitty {
+	if usesOverlays(mode) {
 		if !options.Picture.AutoMode {
-			_ = base.SetTerminal(true, cw, ch)
+			if mode == picture.PictureKitty {
+				_ = base.SetTerminal(true, cw, ch)
+			} else {
+				_ = base.SetCellSize(cw, ch)
+				_ = base.SetMode(mode)
+			}
 		}
 		_ = base.Pause(true)
 	}
@@ -131,8 +146,12 @@ func (l *Layers) backgroundColor() color.Color {
 	return color.RGBA64Model.Convert(l.opts.Picture.Render.Background)
 }
 
+func usesOverlays(mode picture.PictureMode) bool {
+	return mode == picture.PictureKitty || mode == picture.PictureTeaImage
+}
+
 func (l *Layers) basePaused() bool {
-	return l.mode == picture.PictureKitty || l.paused || !l.active
+	return usesOverlays(l.mode) || l.paused || !l.active
 }
 
 func (l *Layers) syncBasePause() tea.Cmd {
@@ -176,7 +195,7 @@ func (l *Layers) Status() Status {
 	finished := true
 	if l.comp == nil {
 		finished = l.still != nil
-	} else if l.mode == picture.PictureGlyph {
+	} else if !usesOverlays(l.mode) {
 		finished = baseStatus.Finished
 	} else if len(l.overlays) > 0 {
 		for _, o := range l.overlays {
@@ -198,7 +217,7 @@ func (l *Layers) Status() Status {
 	if !l.closed {
 		if l.comp != nil {
 			source = l.comp
-			if l.mode == picture.PictureGlyph && l.visible && l.layoutJob == nil {
+			if !usesOverlays(l.mode) && l.visible && l.layoutJob == nil {
 				if comp, ok := baseStatus.Source.(*animation.Composite); ok && comp != nil {
 					source = comp
 				}
@@ -240,7 +259,7 @@ func (l *Layers) presentedSource() animation.Source {
 	if snap == nil {
 		return nil
 	}
-	if l.mode == picture.PictureGlyph {
+	if !usesOverlays(l.mode) {
 		if basePres := l.base.Status().Presented; basePres != nil {
 			return basePres
 		}
@@ -297,10 +316,10 @@ func (l *Layers) presentedPositions() animation.Positions {
 	return pos
 }
 
-// Layers returns a snapshot of the active Kitty overlay layers in cell-group order.
+// Layers returns a snapshot of the active overlay layers in cell-group order.
 // Under glyph rendering or while playback activation is suspended, it returns nil.
 func (l *Layers) Layers() []Layer {
-	if !l.active || l.mode != picture.PictureKitty || len(l.overlays) == 0 {
+	if !l.active || !usesOverlays(l.mode) || len(l.overlays) == 0 {
 		return nil
 	}
 	out := make([]Layer, len(l.overlays))
@@ -375,6 +394,12 @@ func (l *Layers) KittySupported() picture.KittyCapability {
 	return l.TerminalState().Kitty
 }
 
+// ImageProtocol reports the Bubble Tea image protocol of the base picture's
+// terminal session.
+func (l *Layers) ImageProtocol() tea.ImageProtocol {
+	return l.TerminalState().ImageProtocol
+}
+
 // RasterGeometry reports the base picture's full preparation target before clipping.
 func (l *Layers) RasterGeometry() picture.RasterGeometry { return l.base.RasterGeometry() }
 
@@ -399,7 +424,7 @@ func (l *Layers) SetActive(active bool) tea.Cmd {
 		return nil
 	}
 	l.active = active
-	if l.mode == picture.PictureGlyph {
+	if !usesOverlays(l.mode) {
 		return l.syncBasePause()
 	}
 	if !l.active {
@@ -635,6 +660,28 @@ func (l *Layers) SetKittyCapability(cap picture.KittyCapability) tea.Cmd {
 	return tea.Batch(baseCmd, pauseCmd, l.syncGeometryAndMode(modeChanged))
 }
 
+// SetImageProtocol updates the base picture's terminal session Bubble Tea image
+// protocol while preserving AutoMode.
+func (l *Layers) SetImageProtocol(protocol tea.ImageProtocol) tea.Cmd {
+	if l == nil || l.closed {
+		return nil
+	}
+	prevMode := l.mode
+	prevRetained, prevRetainedPres := l.retainedSnapshot, l.retainedPresented
+	if l.submitted && l.AutoMode() {
+		l.captureRetainedSnapshot()
+	}
+	baseCmd := l.base.SetImageProtocol(protocol)
+	l.mode = l.base.pic.Mode()
+	modeChanged := l.mode != prevMode
+	pauseCmd := l.syncBasePause()
+	if !l.submitted || !modeChanged {
+		l.retainedSnapshot, l.retainedPresented = prevRetained, prevRetainedPres
+		return tea.Batch(baseCmd, pauseCmd)
+	}
+	return tea.Batch(baseCmd, pauseCmd, l.syncGeometryAndMode(modeChanged))
+}
+
 // SetMode switches between PictureGlyph and PictureKitty using the configured
 // session, or follows the session automatically when PictureAuto is passed.
 func (l *Layers) SetMode(mode picture.PictureMode) tea.Cmd {
@@ -668,18 +715,26 @@ func (l *Layers) SetMode(mode picture.PictureMode) tea.Cmd {
 	return tea.Batch(baseCmd, pauseCmd, l.syncGeometryAndMode(modeChanged))
 }
 
-// ToggleMode switches between PictureGlyph and PictureKitty when Kitty is
-// supported, without reporting an error when Kitty is unavailable. Explicit
-// toggling disables AutoMode until SetMode(PictureAuto) is called.
+// ToggleMode switches between PictureGlyph and graphics rendering
+// (PictureKitty when Kitty is supported, or PictureTeaImage when
+// Options.Picture.TeaImages is enabled and Sixel or iTerm2 is supported),
+// without reporting an error when graphics are unavailable. Explicit toggling
+// disables AutoMode until SetMode(PictureAuto) is called.
 func (l *Layers) ToggleMode() tea.Cmd {
 	if l == nil || l.closed {
 		return nil
 	}
 	if l.mode == picture.PictureGlyph {
-		if l.KittySupported() != picture.KittyCapabilitySupported {
-			return l.base.SetMode(picture.PictureGlyph)
+		if l.KittySupported() == picture.KittyCapabilitySupported {
+			return l.SetMode(picture.PictureKitty)
 		}
-		return l.SetMode(picture.PictureKitty)
+		if l.opts.Picture.TeaImages {
+			proto := l.ImageProtocol()
+			if proto == tea.ImageProtocolSixel || proto == tea.ImageProtocolITerm2 {
+				return l.SetMode(picture.PictureTeaImage)
+			}
+		}
+		return l.base.SetMode(picture.PictureGlyph)
 	}
 	return l.SetMode(picture.PictureGlyph)
 }
@@ -1190,6 +1245,9 @@ func (l *Layers) keep(retransmit bool) tea.Cmd {
 	l.cancelRestart()
 	l.cancelLayout()
 	l.keptView = l.View()
+	l.kept = l.visible && l.cols > 0 && l.rows > 0
+	l.keptCols, l.keptRows = l.cols, l.rows
+	l.keptViewport, l.keptViewportOn = l.viewport, l.viewportOn
 	l.retainedSnapshot = l.Snapshot()
 	l.retainedPresented = l.presentedSource()
 	l.closed = true
@@ -1202,8 +1260,9 @@ func (l *Layers) keep(retransmit bool) tea.Cmd {
 	cmds := []tea.Cmd{keepCtrl(l.base)}
 	if l.presentedLayout == l.layoutGen && !l.basePending && l.layoutGen > 0 {
 		for _, o := range l.retainedOverlays {
-			if l.retainedLayout == l.presentedLayout && o.presented() {
+			if l.retainedLayout == l.presentedLayout && l.cols == l.retainedCols && l.rows == l.retainedRows && o.presented() {
 				cmds = append(cmds, keepCtrl(o.ctrl))
+				l.keptOverlays = append(l.keptOverlays, keptLayerOverlay{cells: o.cells, ctrl: o.ctrl})
 			} else {
 				cmds = append(cmds, o.ctrl.Close())
 			}
@@ -1212,6 +1271,7 @@ func (l *Layers) keep(retransmit bool) tea.Cmd {
 		for _, o := range l.overlays {
 			if o.presented() {
 				cmds = append(cmds, keepCtrl(o.ctrl))
+				l.keptOverlays = append(l.keptOverlays, keptLayerOverlay{cells: o.cells, ctrl: o.ctrl})
 			} else {
 				cmds = append(cmds, o.ctrl.Close())
 			}
@@ -1219,8 +1279,9 @@ func (l *Layers) keep(retransmit bool) tea.Cmd {
 		l.overlays = nil
 	} else {
 		for _, o := range l.retainedOverlays {
-			if l.retainedLayout == l.presentedLayout && o.presented() {
+			if l.retainedLayout == l.presentedLayout && l.cols == l.retainedCols && l.rows == l.retainedRows && o.presented() {
 				cmds = append(cmds, keepCtrl(o.ctrl))
+				l.keptOverlays = append(l.keptOverlays, keptLayerOverlay{cells: o.cells, ctrl: o.ctrl})
 			} else {
 				cmds = append(cmds, o.ctrl.Close())
 			}
@@ -1325,13 +1386,13 @@ func (l *Layers) syncGeometryAndMode(modeChanged bool) tea.Cmd {
 	l.baseTargetGen = l.base.Status().Picture.Generation
 	l.cachedSnapshot = nil
 	l.invalidateSnapshot()
-	if l.comp != nil && (l.mode == picture.PictureKitty || modeChanged || l.layoutJob != nil) {
+	if l.comp != nil && (usesOverlays(l.mode) || modeChanged || l.layoutJob != nil) {
 		cmds = append(cmds, l.startLayout(l.comp, false))
 	} else {
 		l.cancelLayout()
 		l.basePending = false
 	}
-	if modeChanged && l.mode == picture.PictureGlyph {
+	if modeChanged && !usesOverlays(l.mode) {
 		cmds = append(cmds, l.syncBasePause())
 	}
 	cmds = append(cmds, l.promoteBase())
@@ -1355,7 +1416,7 @@ func (l *Layers) startLayout(comp *animation.Composite, submitBase bool) tea.Cmd
 	}
 
 	var groups []layerGroup
-	if l.mode == picture.PictureKitty && l.active && l.visible && l.cols > 0 && l.rows > 0 {
+	if usesOverlays(l.mode) && l.active && l.visible && l.cols > 0 && l.rows > 0 {
 		l.overlayCols, l.overlayRows = l.cols, l.rows
 		groups = planLayers(comp, l.cols, l.rows, l.cw, l.ch, l.Fit(), l.Anchor())
 		for i := range groups {
@@ -1373,7 +1434,12 @@ func (l *Layers) startLayout(comp *animation.Composite, submitBase bool) tea.Cmd
 
 			ctrl := NewSource(nil, overlayOpts)
 			ctrl.SetSize(g.cells.Dx(), g.cells.Dy())
-			ctrl.SetTerminal(true, l.cw, l.ch)
+			if l.mode == picture.PictureKitty {
+				ctrl.SetTerminal(true, l.cw, l.ch)
+			} else {
+				ctrl.SetCellSize(l.cw, l.ch)
+				ctrl.SetMode(l.mode)
+			}
 			ctrl.SetResolution(g.resolution)
 			ctrl.SetRate(l.rate)
 			ctrl.Pause(l.paused)
@@ -1550,7 +1616,7 @@ func (l *Layers) allOverlaysPresented() bool {
 }
 
 func (l *Layers) composePresentedSnapshot() image.Image {
-	if l.mode == picture.PictureGlyph {
+	if !usesOverlays(l.mode) {
 		if p := l.base.Status().Presented; p != nil {
 			return imageview.New(p.Image())
 		}
