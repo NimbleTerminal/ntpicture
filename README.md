@@ -435,8 +435,8 @@ The plain `decoders` blank import does not link them.
 task build-examples   # bin/ntpicture-{still,simple,grid,animation,framebuffer,protocols,print,eventloop}
 task run-still
 task serve-wasm-site  # http://localhost:8000/web/
-GOWORK=off go -C examples run ./protocols            # compare Kitty, View.Images (Kitty/iTerm2/Sixel), and glyphs
-GOWORK=off go -C examples run ./print photo.png      # no Bubble Tea: Print and Render
+GOWORK=off go -C examples run ./protocols --layers
+GOWORK=off go -C examples run ./print --mode glyph --width 40 photo.png
 GOWORK=off go -C examples run ./eventloop photo.png  # no Bubble Tea: Probe in a hand-written input loop
 ```
 
@@ -450,6 +450,11 @@ GOWORK=off go -C examples run ./eventloop photo.png  # no Bubble Tea: Probe in a
 | `protocols` | Interactive comparison of `ntpicture` Kitty, Bubble Tea `View.Images` (Kitty, iTerm2, Sixel, Half-blocks), Z-occluder clipping, and animated `Layers` |
 | `print` | An image printed without Bubble Tea, with `Print` or `Render` |
 | `eventloop` | A raw-mode viewer with its own input loop, using `Probe` and `Render` |
+
+Run `print` or [`protocols`](./examples/protocols/README.md) with `--help` to
+list the available options. Both still accept single-dash spellings such as
+`-mode` and `-protocol`. For a filename starting with a dash, use
+`print -- -photo.png`.
 
 `print` and `eventloop` are programs without Bubble Tea. `print` is a
 command-line tool that shows an image with `Print`, or with `Render` and its

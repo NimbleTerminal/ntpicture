@@ -13,11 +13,10 @@ package main
 
 import (
 	"context"
-	"flag"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
-	"io"
 	"os"
 	"runtime"
 	"strings"
@@ -26,8 +25,10 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	uv "github.com/charmbracelet/ultraviolet"
+	"github.com/spf13/pflag"
 	picture "nimbleterminal.dev/ntpicture"
 	"nimbleterminal.dev/ntpicture/animation"
+	"nimbleterminal.dev/ntpicture/examples/internal/demoflags"
 	"nimbleterminal.dev/ntpicture/examples/internal/demohelp"
 	"nimbleterminal.dev/ntpicture/playback"
 )
@@ -121,12 +122,15 @@ type cliOptions struct {
 }
 
 func parseCLI(args []string) (cliOptions, error) {
-	fs := flag.NewFlagSet("protocols", flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
+	fs := pflag.NewFlagSet("protocols", pflag.ContinueOnError)
 	proto := fs.String("protocol", "auto", "initial renderer: auto, nt-kitty, tea-kitty, iterm2, sixel, glyph, or tea-halfblocks")
 	layers := fs.Bool("layers", false, "start with animated playback.Layers composite")
 	noModal := fs.Bool("no-occluder", false, "start with floating modal occluder hidden")
-	if err := fs.Parse(args); err != nil {
+	// Older go run examples included a leading separator.
+	if len(args) > 0 && args[0] == "--" {
+		args = args[1:]
+	}
+	if err := demoflags.Parse(fs, args); err != nil {
 		return cliOptions{}, err
 	}
 	b, err := parseBackendFlag(*proto)
@@ -835,7 +839,7 @@ func runApp(args []string) error {
 }
 
 func main() {
-	if err := runApp(os.Args[1:]); err != nil {
+	if err := runApp(os.Args[1:]); err != nil && !errors.Is(err, pflag.ErrHelp) {
 		fmt.Fprintln(os.Stderr, "protocols:", err)
 		os.Exit(1)
 	}

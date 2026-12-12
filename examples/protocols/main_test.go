@@ -74,6 +74,19 @@ func TestParseCLI(t *testing.T) {
 	}
 }
 
+func TestProtocolOptions(t *testing.T) {
+	for _, args := range [][]string{
+		{"--protocol", "sixel", "--layers"},
+		{"--layers", "--protocol=sixel"},
+		{"--", "-protocol", "sixel", "-layers"},
+	} {
+		got, err := parseCLI(args)
+		if err != nil || got.backend != backendTeaSixel || !got.animated {
+			t.Fatalf("parseCLI(%v) = (%+v, %v), want animated Sixel", args, got, err)
+		}
+	}
+}
+
 func TestWASMProtocolGatingAndCycle(t *testing.T) {
 	state, err := newAppState(false, cliOptions{backend: backendTeaSixel})
 	if err != nil {

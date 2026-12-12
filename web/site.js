@@ -71,8 +71,8 @@ async function main() {
     const params = new URLSearchParams(location.search);
     const argv = ['protocols'];
     const proto = params.get('protocol');
-    if (proto) argv.push('-protocol', proto);
-    if (params.get('layers') === '1') argv.push('-layers');
+    if (proto) argv.push('--protocol', proto);
+    if (params.get('layers') === '1') argv.push('--layers');
     go.argv = argv;
   }
   const response = await fetch(`demos/${demo}.wasm`);

@@ -6,12 +6,16 @@ via `TeaImages` and `SubtractRects`).
 
 ```sh
 GOWORK=off go -C examples run ./protocols
-GOWORK=off go -C examples run ./protocols -- -protocol sixel -layers
+GOWORK=off go -C examples run ./protocols --protocol sixel --layers
 ```
+
+Use `--protocol` to select the initial renderer, `--layers` to start with
+animation, and `--no-occluder` to hide the inspector at startup. Run with
+`--help` for the full list of options.
 
 ## Renderers (`0`–`5` / `p`)
 
-| Key | `-protocol` | Renderer | Plane |
+| Key | `--protocol` | Renderer | Plane |
 | --- | --- | --- | --- |
 | `0` | `auto` | Auto (Kitty `Draw` → `View.Images` iTerm2/Sixel → Half-blocks) | Auto |
 | `1` | `nt-kitty` | `ntpicture` Kitty (POSIX/browser shared memory or direct APC) | Cell (`Draw`) |

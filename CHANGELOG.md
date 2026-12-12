@@ -26,7 +26,9 @@
 - Add Sixel and iTerm2 detection and rendering to non-Bubble Tea programs via
   `Probe`, `Render`, and `Print` (`RenderSixel`, `RenderITerm2`,
   `ProbeOptions.Mode`, and `ProbeResult.{Mode,Sixel,ITerm2}`), and update the
-  `print` (`-mode sixel|iterm2`) and `eventloop` examples.
+  `print` (`--mode sixel|iterm2`) and `eventloop` examples.
+- Switch `protocols` and `print` to pflag, preserving single-dash options.
+  `protocols --help` now lists the available options.
 - Refresh dependencies: `nimbleterminal.dev/ntmediabox` v0.3.0,
   `nimbleterminal.dev/ntconfine` v0.4.0, `golang.org/x/image` v0.49.0,
   `golang.org/x/sys` v0.51.0, and `nimbleterminal.dev/booba` v0.14.0 and
