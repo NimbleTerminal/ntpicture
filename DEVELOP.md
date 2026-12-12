@@ -309,6 +309,25 @@ and failed for ntqrcode, whose test sets `NTPICTURE_KITTY`, a name this release
 no longer reads. Visual verification of `Render`, `Print` and `Probe` output in
 a real terminal remains outstanding.
 
+#### 2026-12-12, v0.3.0: Bubble Tea v2.3.0, Draw/TeaImages, and Sixel/iTerm2
+
+Checked on macOS (Darwin 27.2.0, arm64) with Go 1.27.5 and Node v26.15.0 at
+revision `b9fccc4`. Full `task ci` passed (`fmt-check`, `go-tidy-check`,
+`go-verify`, `test-race` including native POSIX `shm_open` shared-memory tests,
+`test-no-cgo`, `vet`, `lint` with `golangci-lint` v2.16.0, `cross-windows`,
+`build`, `build-wasm-site` with `booba` v0.14.0 and all 16 Node WASM smoke
+checks including `protocols` and `eventloop` across default/kitty/sixel/iterm2,
+`notices-check`, `test-wasm`, and `vulncheck` with `govulncheck` v1.11.0).
+`task browser-check` against `booba` v0.14.0's bundled `ntwebterm`
+(`ghostty-vt.wasm`) passed PNG/RGBA/zlib payload and
+`globalThis.ghosttyKittySharedMemory` verification. `task consumers` passed for
+`ntqrcode`, `ntcharts` (`heatpicture`, `chartpicture`, `pictureurl`), and
+`ntcharts3d`; `gloss` awaits removal of its pre-v2.3.0 `ultraviolet`
+replacement during its downstream upgrade. The user reported interactive checks
+on macOS (terminal and browser versions not recorded); detailed per-terminal
+visual acceptance records for Sixel, iTerm2, Kitty, and browser Canvas2D/WebGL
+remain to be logged separately from these automated checks.
+
 For a native operator check, first run `task build-examples` from the repository
 root. Then run `./bin/ntpicture-animation` in Kitty (or record Ghostty
 separately), resize while playing, alternate Space and comma/period/Home, then
@@ -339,32 +358,34 @@ playback packages.
 
 ## Browser demo site
 
-`task build-examples` builds still, simple, grid, animation, and framebuffer
-into `bin/`. To run one without building all five, use
-`GOWORK=off go -C examples run ./grid` (or `./simple`, `./still`,
-`./animation`, `./framebuffer`). These examples use booba.Run for both
-native and browser execution and `Picture` for ownership, command routing, and
-cleanup.
+`task build-examples` builds still, simple, grid, animation, framebuffer,
+protocols, print, and eventloop into `bin/`. To run a Bubble Tea demo without
+building all binaries, use `GOWORK=off go -C examples run ./protocols` (or
+`./grid`, `./simple`, `./still`, `./animation`, `./framebuffer`). Those six
+examples use `booba.Run` for both native and browser execution and `Picture`
+(or `playback`) for ownership, command routing, and cleanup.
 
 The `eventloop` example has no Bubble Tea program. It reaches the page's
 terminal by installing the same `bubbletea_*` JavaScript functions booba does
 (`examples/eventloop/terminal_js.go`), and the site shows its `main.go` beside
 the terminal, copied to `web/demos/eventloop.go.txt` at build time.
-`scripts/smoke-eventloop.mjs` runs it under Node twice: once answering its
-probe as a Kitty-capable terminal would, once with no answer.
+`scripts/smoke-eventloop.mjs` runs it under Node four times: unanswered
+(timeout to glyphs), and answering its probe as Kitty, Sixel, and iTerm2
+terminals would.
 
-`task build-wasm-site` compiles those five and `eventloop` into `web/demos/`, exports the booba
-and ghostty-web runtime using the pinned `go tool booba-assets` in the examples
-module, and copies license notices. The exporter uses the active toolchain's
-wasm_exec.js. Source HTML/CSS/JS and browser license texts are tracked;
-generated runtime assets and binaries are ignored and removed by `task clean`.
+`task build-wasm-site` compiles the six Bubble Tea demos and `eventloop` into
+`web/demos/`, exports the booba and ntwebterm runtime using the pinned
+`go tool booba-assets` in the examples module, and copies license notices. The
+exporter uses the active toolchain's `wasm_exec.js`. Source HTML/CSS/JS and
+browser license texts are tracked; generated runtime assets and binaries are
+ignored and removed by `task clean`.
 
 `task serve-wasm-site` serves the repository at http://localhost:8000/web/. All
 site URLs are relative so the same artifact works under GitHub Pages' repository
 prefix. Example navigation reloads the page, giving each Go WASM program and
-image registry a fresh lifetime. `?demo=still`, `?demo=simple`, and `?demo=grid`
-select the example; `?demo=animation` selects GIF/WebP playback and
-`?demo=framebuffer` the continuously rendered scene. Unknown names select still.
+image registry a fresh lifetime. `?demo=still`, `?demo=simple`, `?demo=grid`,
+`?demo=animation`, `?demo=framebuffer`, `?demo=protocols`, and
+`?demo=eventloop` select the example. Unknown names select still.
 
 CI validates the site files and WASM binaries, then starts each real demo under
 Node, exercises its booba input/resize bridge, and verifies a clean exit. These

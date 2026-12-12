@@ -1,6 +1,6 @@
 # `ntpicture` CHANGELOG
 
-## Unreleased
+## v0.3.0 (2026-12-12)
 
 - Upgrade to `charm.land/bubbletea/v2` v2.3.0 (`x/ansi` v0.12.0 and refreshed
   `ultraviolet`), adopting upstream `js/wasm` support and retiring `wasm.work`

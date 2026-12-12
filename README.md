@@ -10,7 +10,8 @@ Show still images, GIF/WebP animations, and live framebuffers in a
 [Bubble Tea v2](https://github.com/charmbracelet/bubbletea) app. ntpicture uses
 Kitty graphics where available, bridges Sixel and iTerm2 inline graphics through
 Bubble Tea's `View.Images`, and falls back to colored half-block glyphs
-everywhere else.
+everywhere else. See [Bubble Tea Images and ntpicture](#bubble-tea-images-and-ntpicture)
+for how the two relate.
 
 No Bubble Tea program yet? `ntpicture.Print(os.Stdout, img, ntpicture.RenderOptions{})`
 shows an image from any Go program: see
@@ -186,6 +187,47 @@ Three rules apply to every component in this module:
 3. Call methods from one event loop only, and don't copy a `Picture`.
 
 Your app owns keys, layout, loading and error UI, and visibility.
+
+## Bubble Tea Images and ntpicture
+
+Bubble Tea v2.3+ includes [`tea.Image`](https://pkg.go.dev/charm.land/bubbletea/v2#Image)
+(`View.Images`), a declarative overlay slice on `tea.View` that draws images
+with Kitty, iTerm2, Sixel, or half-blocks. `ntpicture` does not compete with
+`View.Images` — it serves as a stateful frame dispatcher, compositor widget, and
+media pipeline that integrates with it:
+
+- **How they connect:** under Kitty and half-blocks, `ntpicture` renders in the
+  **cell plane** (`View` or `Draw` onto a `uv.Screen` / `lipgloss.Canvas`). When
+  `Options.TeaImages` is enabled and Bubble Tea's `tea.ImageSupportMsg` reports
+  Sixel or iTerm2, `ntpicture` prepares frames off the event loop and emits
+  `[]tea.Image` descriptors through `TeaImages(x, y, occluders...)` — reusing
+  Bubble Tea's Sixel and iTerm2 encoders while preserving `ntpicture`'s
+  retained-front lifecycle, viewports, `SubtractRects` dialog cutouts, and
+  layered animations.
+- **When `View.Images` alone is enough:** you already have a decoded
+  `image.Image` (such as a static logo, avatar, or occasional chart) and want to
+  place it in a `tea.View` with no component `Update` or `Close` plumbing.
+- **When to reach for `ntpicture`:** live framebuffers and charts, 3D views,
+  exact-pixel QR codes, scrollable documents, GIF/WebP animations, compositing
+  on `lipgloss.Canvas` with modal overlays, leaving graphics in scrollback on
+  exit, untrusted image decoding, or CLI programs without Bubble Tea.
+
+| Area | Bubble Tea `View.Images` (`tea.Image`) | `ntpicture` (`Picture`, `playback`, `Render`) |
+| --- | --- | --- |
+| **Model** | Declarative slice on `tea.View`; no `Update` or `Close` calls | Stateful component (`Init`, `Update`, `Close`) managing jobs, generations, and placement retirement |
+| **Event-loop work** | Scales and PNG-encodes during frame flush when an uncached `Image` or `Key` appears | Prepares and encodes off the UI loop (one active job, latest-wins coalescing); keeps the previous frame visible until its replacement commits |
+| **Kitty transport** | Direct PNG APC over Unicode placeholders | POSIX `shm_open` and browser `ghosttyKittySharedMemory` zero-copy transport (direct PNG/RGBA/zlib fallback), `StableID` in-place streaming without text redraws, and terminal frame caching |
+| **Compositing & Z-order** | Overlay plane drawn above `View.Content`; higher-Z UI requires manual `Clip` slices | Cell-plane `uv.Drawable` (`Draw`) under Kitty/glyphs (natural Z-occlusion and preserved cell `Style.Bg`), plus automatic `SubtractRects` cutouts via `TeaImages` for Sixel/iTerm2 |
+| **Sixel & iTerm2** | Built-in `tea.Program` renderer | Bridged into `View.Images` via `Options.TeaImages` and `TeaImages(...)`; standalone detection and encoders in `Probe`, `Render`, and `Print` |
+| **Geometry & exact pixels** | Cell box with `FitContain`, `FitCover`, `FitStretch`, and cell `Clip` | `RasterGeometry`, zero-resample `Exact` atomic `Submit` (for QR codes and plots), `StaleFrameMsg` resize fencing, dynamic resolution scaling, 9-way `FitAnchor`, pixel `SetCrop`, and zero-retransmit `SetViewport` |
+| **Animation & layers** | Manual frame swapping via `Key` | Bounded GIF/WebP decoders (`animation`), deadline-paced `playback.Controller` (adapts to slow terminals instead of queuing), and `playback.Layers` (sends static base once, updates animated cell windows) |
+| **On program exit** | Cleared automatically when `tea.Program` closes | `Close()` clears placements; `Keep()` and `KeepOnMainScreen()` leave the final frame in scrollback |
+| **Safety & outside Bubble Tea** | Inside `tea.Program`; caller decodes images | `Print`, `Render`, and I/O-free `Probe` for CLIs and custom event loops; `decoders/worker` OS-confined subprocess decoding (`ntmediabox` / `ntconfine`) and strict pixel/memory caps |
+
+Run [`examples/protocols`](./examples/protocols/README.md) (natively or in the
+[browser demo](https://nimbleterminal.github.io/ntpicture/?demo=protocols)) to
+flip live between `ntpicture` Kitty `Draw`, Bubble Tea `View.Images` (Kitty,
+iTerm2, Sixel, Half-blocks), Z-occluder clipping, and animated `playback.Layers`.
 
 ## Pictures
 
