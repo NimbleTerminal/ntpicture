@@ -327,6 +327,15 @@ func (c *Controller) ToggleMode() tea.Cmd {
 // Mode reports the current rendering mode (PictureGlyph, PictureKitty, or PictureTeaImage).
 func (c *Controller) Mode() picture.PictureMode { return c.pic.Mode() }
 
+// DisplayedMode reports the PictureMode of the currently displayed placement,
+// and false when nothing is displayed.
+func (c *Controller) DisplayedMode() (picture.PictureMode, bool) {
+	if c == nil {
+		return picture.PictureGlyph, false
+	}
+	return c.pic.DisplayedMode()
+}
+
 // AutoMode reports whether the picture automatically selects PictureKitty or
 // PictureGlyph from its terminal session capability.
 func (c *Controller) AutoMode() bool {

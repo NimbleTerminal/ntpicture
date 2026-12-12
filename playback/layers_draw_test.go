@@ -222,3 +222,177 @@ func TestLayersDrawKittySplicesOverlayCellsAndPreservesBackground(t *testing.T) 
 		t.Fatalf("expected distinct Kitty image IDs for base and overlay, both had Fg=%v", left.Style.Fg)
 	}
 }
+
+func TestLayersRetainsDisplayedFrontAcrossModeTransitions(t *testing.T) {
+	base := image.NewRGBA(image.Rect(0, 0, 48, 32))
+	for y := range 32 {
+		for x := range 48 {
+			base.SetRGBA(x, y, color.RGBA{R: 30, G: 60, B: 90, A: 255})
+		}
+	}
+	player := testTwoFramePlayer(t, color.RGBA{R: 250, A: 255}, color.RGBA{G: 250, A: 255})
+	comp, err := animation.NewComposite(context.Background(), base, []animation.Region{
+		{Key: "badge", Rect: image.Rect(16, 0, 32, 16), Player: player},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	newSixelLayers := func(t *testing.T) *Layers {
+		t.Helper()
+		sess := picture.NewTerminalSession(picture.TerminalOptions{
+			Kitty:        picture.KittyCapabilityUnsupported,
+			SharedMemory: picture.KittyCapabilityUnsupported,
+		})
+		t.Cleanup(sess.Close)
+		l := NewLayers(comp, Options{
+			Wait: func(context.Context, time.Duration) bool { return false },
+			Picture: picture.Options{
+				Session:     sess,
+				AutoMode:    true,
+				TeaImages:   true,
+				RetireDelay: -1,
+			},
+		})
+		t.Cleanup(func() { _ = l.Close() })
+		l.Pause(true)
+		driveLayers(t, l, tea.Batch(l.Init(), l.SetSize(6, 2)))
+		driveLayers(t, l, l.Update(tea.ImageSupportMsg{
+			Protocol:   tea.ImageProtocolSixel,
+			CellWidth:  8,
+			CellHeight: 16,
+		}))
+		return l
+	}
+
+	t.Run("TeaImage to Glyph retains all 4 overlay descriptors until glyph replacement commits", func(t *testing.T) {
+		l := newSixelLayers(t)
+		before := l.TeaImages(4, 2)
+		if len(before) != 4 {
+			t.Fatalf("len(before) = %d, want 4 (3 base cutouts + 1 animated overlay)", len(before))
+		}
+		if dm, ok := l.DisplayedMode(); !ok || dm != picture.PictureTeaImage {
+			t.Fatalf("DisplayedMode before switch = (%v, %v), want (PictureTeaImage, true)", dm, ok)
+		}
+
+		// Request switch to glyphs WITHOUT executing the returned command yet.
+		switchCmd := l.ToggleMode()
+		if l.Mode() != picture.PictureGlyph {
+			t.Fatalf("Mode() = %v, want PictureGlyph", l.Mode())
+		}
+		if dm, ok := l.DisplayedMode(); !ok || dm != picture.PictureTeaImage {
+			t.Fatalf("DisplayedMode mid-transition = (%v, %v), want retained (PictureTeaImage, true)", dm, ok)
+		}
+		during := l.TeaImages(4, 2)
+		if len(during) != len(before) {
+			t.Fatalf("mid-transition TeaImages dropped descriptors: got %d, want %d", len(during), len(before))
+		}
+		for i := range before {
+			if during[i].Key != before[i].Key || during[i].X != before[i].X || during[i].Y != before[i].Y {
+				t.Fatalf("descriptor[%d] changed mid-transition: got %+v, want %+v", i, during[i], before[i])
+			}
+		}
+
+		// Once the glyph replacement executes and commits, TeaImages retires cleanly to nil
+		// and cell output renders half-blocks.
+		driveLayers(t, l, switchCmd)
+		if dm, ok := l.DisplayedMode(); !ok || dm != picture.PictureGlyph {
+			t.Fatalf("DisplayedMode after commit = (%v, %v), want (PictureGlyph, true)", dm, ok)
+		}
+		if after := l.TeaImages(4, 2); len(after) != 0 {
+			t.Fatalf("expected nil TeaImages after glyph commit, got %d", len(after))
+		}
+		if !strings.Contains(l.View(), "▄") {
+			t.Fatalf("expected glyph View after commit, got %q", l.View())
+		}
+
+		// Switching back from Glyph to TeaImage retains half-blocks until TeaImage commits.
+		backCmd := l.ToggleMode()
+		if l.Mode() != picture.PictureTeaImage {
+			t.Fatalf("Mode() = %v, want PictureTeaImage", l.Mode())
+		}
+		if dm, ok := l.DisplayedMode(); !ok || dm != picture.PictureGlyph {
+			t.Fatalf("DisplayedMode mid-transition back = (%v, %v), want retained (PictureGlyph, true)", dm, ok)
+		}
+		if midBack := l.TeaImages(4, 2); len(midBack) != 0 {
+			t.Fatalf("expected nil TeaImages before TeaImage replacement commits, got %d", len(midBack))
+		}
+		if !strings.Contains(l.View(), "▄") {
+			t.Fatalf("expected retained glyph View mid-transition, got %q", l.View())
+		}
+		driveLayers(t, l, backCmd)
+		if restored := l.TeaImages(4, 2); len(restored) != 4 {
+			t.Fatalf("expected 4 TeaImages after switching back, got %d", len(restored))
+		}
+	})
+
+	t.Run("Keep during uncommitted TeaImage to Glyph transition preserves TeaImages", func(t *testing.T) {
+		l := newSixelLayers(t)
+		before := l.TeaImages(0, 0)
+		if len(before) != 4 {
+			t.Fatalf("len(before) = %d, want 4", len(before))
+		}
+		_ = l.SetMode(picture.PictureGlyph) // intentionally do not run replacement cmd
+		driveLayers(t, l, l.Keep())
+		if dm, ok := l.DisplayedMode(); !ok || dm != picture.PictureTeaImage {
+			t.Fatalf("DisplayedMode after Keep = (%v, %v), want (PictureTeaImage, true)", dm, ok)
+		}
+		if kept := l.TeaImages(0, 0); len(kept) != 4 {
+			t.Fatalf("Keep dropped retained TeaImages: got %d, want 4", len(kept))
+		}
+	})
+
+	t.Run("Kitty to Glyph and TeaImage retains spliced Kitty overlay cells mid-transition", func(t *testing.T) {
+		sess := picture.NewTerminalSession(picture.TerminalOptions{
+			Kitty:           picture.KittyCapabilitySupported,
+			SharedMemory:    picture.KittyCapabilityUnsupported,
+			CellPixelWidth:  8,
+			CellPixelHeight: 16,
+		})
+		defer sess.Close()
+		l := NewLayers(comp, Options{
+			Wait: func(context.Context, time.Duration) bool { return false },
+			Picture: picture.Options{
+				Session:     sess,
+				AutoMode:    true,
+				TeaImages:   true,
+				RetireDelay: -1,
+			},
+		})
+		defer func() { _ = l.Close() }()
+		l.Pause(true)
+		driveLayers(t, l, tea.Batch(l.Init(), l.SetSize(6, 2)))
+		l.SetViewport(picture.Viewport{X: 1, Y: 0, Width: 4, Height: 1})
+
+		viewBefore := l.View()
+		scrBefore := uv.NewScreenBuffer(4, 1)
+		l.Draw(&scrBefore, uv.Rect(0, 0, 4, 1))
+		baseCell := scrBefore.CellAt(0, 0)
+		overCell := scrBefore.CellAt(1, 0)
+		if baseCell == nil || overCell == nil || baseCell.Style.Fg == overCell.Style.Fg {
+			t.Fatalf("expected distinct Kitty IDs in base vs overlay before switch")
+		}
+
+		// Request switch to glyphs without executing the returned command yet.
+		switchCmd := l.SetMode(picture.PictureGlyph)
+		if dm, ok := l.DisplayedMode(); !ok || dm != picture.PictureKitty {
+			t.Fatalf("DisplayedMode mid-transition = (%v, %v), want retained (PictureKitty, true)", dm, ok)
+		}
+		if viewDuring := l.View(); viewDuring != viewBefore {
+			t.Fatalf("View() lost spliced Kitty overlay mid-transition:\ngot  %q\nwant %q", viewDuring, viewBefore)
+		}
+		scrDuring := uv.NewScreenBuffer(4, 1)
+		l.Draw(&scrDuring, uv.Rect(0, 0, 4, 1))
+		if scrDuring.CellAt(1, 0).Style.Fg != overCell.Style.Fg {
+			t.Fatalf("Draw() lost Kitty overlay cell mid-transition: got Fg=%v, want %v", scrDuring.CellAt(1, 0).Style.Fg, overCell.Style.Fg)
+		}
+
+		driveLayers(t, l, switchCmd)
+		if dm, ok := l.DisplayedMode(); !ok || dm != picture.PictureGlyph {
+			t.Fatalf("DisplayedMode after commit = (%v, %v), want (PictureGlyph, true)", dm, ok)
+		}
+		if !strings.Contains(l.View(), "▄") {
+			t.Fatalf("expected glyph View after commit, got %q", l.View())
+		}
+	})
+}

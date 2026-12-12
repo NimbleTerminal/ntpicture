@@ -341,8 +341,17 @@ func (l *Layers) Positions() animation.Positions {
 	return l.positions
 }
 
-// Mode reports the current rendering mode (PictureGlyph or PictureKitty).
+// Mode reports the current rendering mode (PictureGlyph, PictureKitty, or PictureTeaImage).
 func (l *Layers) Mode() picture.PictureMode { return l.mode }
+
+// DisplayedMode reports the PictureMode of the currently displayed base
+// placement, and false when nothing is displayed.
+func (l *Layers) DisplayedMode() (picture.PictureMode, bool) {
+	if l == nil {
+		return picture.PictureGlyph, false
+	}
+	return l.base.DisplayedMode()
+}
 
 // AutoMode reports whether the base picture automatically selects PictureKitty
 // or PictureGlyph from its terminal session capability.
@@ -1104,15 +1113,19 @@ func (l *Layers) View() string {
 	if !l.visible || l.cols <= 0 || l.rows <= 0 {
 		return ""
 	}
+	dispMode, ok := l.base.DisplayedMode()
+	if !ok {
+		return ""
+	}
 	grid := l.base.View()
 	if grid == "" {
 		return ""
 	}
-	if l.mode == picture.PictureKitty && l.layoutGen > 0 {
+	if dispMode == picture.PictureKitty && l.layoutGen > 0 {
 		grid = l.spliceOverlays(grid)
 	}
 	if l.viewportOn {
-		return l.clipViewport(grid)
+		return l.clipViewport(grid, dispMode)
 	}
 	return grid
 }

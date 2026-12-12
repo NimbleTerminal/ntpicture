@@ -1062,6 +1062,7 @@ type sharedPresentation interface {
 	SetMode(picture.PictureMode) tea.Cmd
 	ToggleMode() tea.Cmd
 	Mode() picture.PictureMode
+	DisplayedMode() (picture.PictureMode, bool)
 	AutoMode() bool
 	Draw(uv.Screen, uv.Rectangle)
 	TeaImages(x, y int, occluders ...image.Rectangle) []tea.Image

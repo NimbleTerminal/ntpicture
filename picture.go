@@ -377,6 +377,18 @@ func (p *Picture) Status() Status {
 }
 func (p *Picture) Mode() PictureMode { return p.mode }
 
+// DisplayedMode reports the PictureMode of the currently displayed placement
+// (live front or Kept placement), and false when nothing is displayed. During
+// an asynchronous mode transition it continues reporting the retained front's
+// mode until the replacement placement commits.
+func (p *Picture) DisplayedMode() (PictureMode, bool) {
+	disp, _, ok := p.activeDisplay()
+	if !ok {
+		return PictureGlyph, false
+	}
+	return disp.mode, true
+}
+
 // AutoMode reports whether the picture automatically selects PictureKitty or
 // PictureGlyph from its terminal session capability.
 func (p *Picture) AutoMode() bool {

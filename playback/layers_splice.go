@@ -14,14 +14,18 @@ func (l *Layers) spliceOverlays(grid string) string {
 	if l.retainedLayout == l.presentedLayout && l.cols == l.retainedCols && l.rows == l.retainedRows {
 		for _, o := range l.retainedOverlays {
 			if o.presented() {
-				toSplice = append(toSplice, o)
+				if om, ok := o.ctrl.DisplayedMode(); ok && om == picture.PictureKitty {
+					toSplice = append(toSplice, o)
+				}
 			}
 		}
 	}
 	if l.presentedLayout == l.layoutGen && !l.basePending {
 		for _, o := range l.overlays {
 			if o.presented() {
-				toSplice = append(toSplice, o)
+				if om, ok := o.ctrl.DisplayedMode(); ok && om == picture.PictureKitty {
+					toSplice = append(toSplice, o)
+				}
 			}
 		}
 	}
@@ -89,7 +93,7 @@ func lastSGR(s string) string {
 	return s[i : i+end+1]
 }
 
-func (l *Layers) clipViewport(grid string) string {
+func (l *Layers) clipViewport(grid string, dispMode picture.PictureMode) string {
 	rect := viewportBounds(l.viewport, l.cols, l.rows)
 	if rect.Empty() {
 		return ""
@@ -99,7 +103,7 @@ func (l *Layers) clipViewport(grid string) string {
 	for y := rect.Min.Y; y < rect.Max.Y; y++ {
 		width := 0
 		if y >= 0 && y < len(lines) {
-			if l.mode == picture.PictureKitty {
+			if dispMode == picture.PictureKitty {
 				var row string
 				row, width = sliceKittyCells(lines[y], rect.Min.X, rect.Max.X)
 				out.WriteString(row)
