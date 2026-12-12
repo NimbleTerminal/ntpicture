@@ -29,7 +29,7 @@ task test-no-cgo         # CGO_ENABLED=0: exercises the direct-transport fallbac
 task test-wasm           # GOOS=js GOARCH=wasm under Node, root + examples
 task lint                # golangci-lint v2 (installed into .task/bin)
 task vet fmt fmt-check go-tidy-check
-task build-examples      # bin/ntpicture-{still,simple,grid,animation,framebuffer,print,eventloop}
+task build-examples      # bin/ntpicture-{still,simple,grid,animation,framebuffer,protocols,print,eventloop}
 task run-still           # or: GOWORK=off go -C examples run ./animation -- --composite
 task build-wasm-site     # web/demos/*.wasm + booba runtime, then check-site smoke tests
 task serve-wasm-site     # http://localhost:8000/web/?demo=framebuffer
@@ -74,8 +74,8 @@ Two Go modules:
 - **Root module** (`nimbleterminal.dev/ntpicture`): the library. Uses upstream
   Bubble Tea (`v2.3.0+`, which supports native and `js/wasm` directly). Never
   add local sibling `replace` directives here.
-- **`examples/`** (separate module): the five demos, which depend on `booba`
-  so the library does not, plus two programs without Bubble Tea: `print`
+- **`examples/`** (separate module): the six Bubble Tea demos, which depend on
+  `booba` so the library does not, plus two programs without Bubble Tea: `print`
   (`Render`/`Print`, native only) and `eventloop` (`Probe` in a hand-written
   input loop). It `replace`s ntpicture with `..` to test unreleased
   changes. Each demo runs natively and as WASM via `booba.Run`; `eventloop`

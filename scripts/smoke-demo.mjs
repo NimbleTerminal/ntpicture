@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { setTimeout as delay } from 'node:timers/promises';
 const demo = process.argv[2];
-assert.ok(['still', 'simple', 'grid', 'animation', 'framebuffer'].includes(demo));
+assert.ok(['still', 'simple', 'grid', 'animation', 'framebuffer', 'protocols'].includes(demo));
 vm.runInThisContext(await readFile('web/wasm_exec.js', 'utf8'));
 const go = new Go();
 const composite = process.argv.includes('composite');
@@ -104,6 +104,29 @@ try {
     }
     assert.ok(panned.length > 0, 'paused viewport pans');
     bubbletea_write(' ');
+  }
+  if (demo === 'protocols') {
+    for (const label of [
+      'Next renderer', 'ntpicture Kitty', 'Tea Kitty', 'Half-blocks',
+      'Animated layers', 'Hide occluder', 'Move occluder', 'Backdrop', 'Keep screen & quit',
+    ]) {
+      assert.ok(snapshot.actions.some(action => action.label === label && action.enabled), `${label} action`);
+    }
+    assert.ok(!snapshot.actions.some(action => (action.label === 'Tea Sixel' || action.label === 'Tea iTerm2') && action.enabled), 'Sixel and iTerm2 gated in WASM');
+    bubbletea_read();
+    bubbletea_write('mlbp');
+    let updated = '';
+    for (let n = 0; n < 100 && !updated.includes('\x1b_G'); n++) {
+      await delay(25);
+      updated += bubbletea_read();
+    }
+    assert.ok(updated.includes('\x1b_G'), 'cycling to ntpicture Kitty emits Kitty graphics');
+    const nextReports = [...updated.matchAll(/\x1b\]7501;state=idle:[^\x1b]*:msg=([A-Za-z0-9+/=]+)\x1b\\/g)];
+    assert.ok(nextReports.length > 0, 'toggling layers publishes updated OSC action snapshot');
+    const latestPayload = Buffer.from(nextReports.at(-1)[1], 'base64').toString('utf8');
+    const latestSnapshot = JSON.parse(latestPayload.split(' | booba-actions/v1 ')[1]);
+    assert.ok(latestSnapshot.actions.some(action => action.label === 'Still image' && action.enabled), 'layers toggle updated action label');
+    assert.ok(latestSnapshot.actions.some(action => action.label === 'Pause' && action.enabled), 'layers toggle enabled Pause');
   }
   bubbletea_resize(44, 18);
   if (demo === 'grid') bubbletea_write('d');

@@ -14,10 +14,15 @@
   compositing onto `uv.Screen` and `lipgloss.Canvas` while preserving
   destination cell background colors.
 - Add `PictureTeaImage`, `Options.TeaImages`, `TeaImages(x, y int, occluders ...image.Rectangle) []tea.Image`,
-  and `SubtractRects` across `*Picture`, `*playback.Controller`, and
-  `*playback.Layers` to render high-resolution Sixel and iTerm2 graphics via
-  `tea.View.Images`, including non-overlapping base cutouts around animated
-  `playback.Layers` windows and Z-occluder clipping around dialogs.
+  `DisplayedMode() (PictureMode, bool)`, and `SubtractRects` across `*Picture`,
+  `*playback.Controller`, and `*playback.Layers` to render high-resolution Sixel
+  and iTerm2 graphics via `tea.View.Images`, including non-overlapping base
+  cutouts around animated `playback.Layers` windows, Z-occluder clipping around
+  dialogs, and retained-front continuity across asynchronous mode switches.
+- Add the `protocols` example (`examples/protocols` and browser demo) comparing
+  `ntpicture` Kitty (`Draw`), Bubble Tea `View.Images` (`Kitty`, `iTerm2`,
+  `Sixel`, `HalfBlocks`), `lipgloss.Canvas` background transparency, movable
+  Z-occluder clipping, and animated `playback.Layers`.
 - Add Sixel and iTerm2 detection and rendering to non-Bubble Tea programs via
   `Probe`, `Render`, and `Print` (`RenderSixel`, `RenderITerm2`,
   `ProbeOptions.Mode`, and `ProbeResult.{Mode,Sixel,ITerm2}`), and update the

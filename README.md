@@ -270,6 +270,11 @@ v.Images = append(v.Images, pic.TeaImages(area.Min.X, area.Min.Y, modalRect)...)
 return v
 ```
 
+`DisplayedMode()` reports the `PictureMode` of the currently committed placement
+while an asynchronous mode transition prepares its replacement. See
+[examples/protocols](./examples/protocols/README.md) for an interactive
+comparison across all renderers.
+
 ### Stop, keep, and close
 
 - `SetVisible(false)` removes placements but keeps the source.
@@ -427,9 +432,10 @@ The plain `decoders` blank import does not link them.
 ## Examples
 
 ```sh
-task build-examples   # bin/ntpicture-{still,simple,grid,animation,framebuffer,print,eventloop}
+task build-examples   # bin/ntpicture-{still,simple,grid,animation,framebuffer,protocols,print,eventloop}
 task run-still
 task serve-wasm-site  # http://localhost:8000/web/
+GOWORK=off go -C examples run ./protocols            # compare Kitty, View.Images (Kitty/iTerm2/Sixel), and glyphs
 GOWORK=off go -C examples run ./print photo.png      # no Bubble Tea: Print and Render
 GOWORK=off go -C examples run ./eventloop photo.png  # no Bubble Tea: Probe in a hand-written input loop
 ```
@@ -441,6 +447,7 @@ GOWORK=off go -C examples run ./eventloop photo.png  # no Bubble Tea: Probe in a
 | `grid` | An interactive `GridImage` board |
 | `animation` | GIF and WebP playback, plus `--composite` layers and `--scroll` mixed documents |
 | `framebuffer` | A live rendered scene with stable IDs, panning, and resolution steps |
+| `protocols` | Interactive comparison of `ntpicture` Kitty, Bubble Tea `View.Images` (Kitty, iTerm2, Sixel, Half-blocks), Z-occluder clipping, and animated `Layers` |
 | `print` | An image printed without Bubble Tea, with `Print` or `Render` |
 | `eventloop` | A raw-mode viewer with its own input loop, using `Probe` and `Render` |
 

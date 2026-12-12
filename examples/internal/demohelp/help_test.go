@@ -81,3 +81,46 @@ func TestScrollActionsFollowCapabilities(t *testing.T) {
 		t.Fatal("paused label")
 	}
 }
+
+func TestProtocolsActionsFollowPlatformAndScene(t *testing.T) {
+	for _, native := range []bool{false, true} {
+		for _, animated := range []bool{false, true} {
+			for _, modal := range []bool{false, true} {
+				snapshot, diagnostics, err := bubblehelp.Snapshot(
+					Protocols(native, animated, false, modal),
+					"demo", "rendering-protocols", 1, bubblehelp.Options{},
+				)
+				if err != nil {
+					t.Fatalf("native=%v animated=%v modal=%v: %v", native, animated, modal, err)
+				}
+				if len(diagnostics) != 0 {
+					t.Fatalf("unsupported keys: %v", diagnostics)
+				}
+				labels := map[string]bool{}
+				for _, action := range snapshot.Actions {
+					labels[action.Label] = action.Enabled
+				}
+				for _, label := range []string{
+					"Next renderer", "ntpicture Kitty", "Tea Kitty",
+					"Half-blocks", "Backdrop", "Keep screen & quit", "Quit",
+				} {
+					if !labels[label] {
+						t.Fatalf("missing %q for native=%v animated=%v modal=%v", label, native, animated, modal)
+					}
+				}
+				if labels["Tea iTerm2"] != native || labels["Tea Sixel"] != native {
+					t.Fatalf("native gating mismatch for native=%v: %v", native, labels)
+				}
+				if labels["Pause"] != animated {
+					t.Fatalf("animated play gating mismatch for animated=%v: %v", animated, labels)
+				}
+				if labels["Move occluder"] != modal {
+					t.Fatalf("modal movement gating mismatch for modal=%v: %v", modal, labels)
+				}
+			}
+		}
+	}
+	if Protocols(true, true, true, true).Play.Help().Desc != "Play" {
+		t.Fatal("paused label")
+	}
+}

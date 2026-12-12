@@ -6,7 +6,7 @@ for (const file of [
   'ntwebterm/ntwebterm.js', 'ntwebterm/ghostty-vt.wasm',
   'LICENSE', 'NOTICE.md', 'THIRD_PARTY_NOTICES.md',
 ]) await access(`web/${file}`);
-for (const demo of ['still', 'simple', 'grid', 'animation', 'framebuffer', 'eventloop']) {
+for (const demo of ['still', 'simple', 'grid', 'animation', 'framebuffer', 'protocols', 'eventloop']) {
   const bytes = await readFile(`web/demos/${demo}.wasm`);
   assert.deepEqual([...bytes.subarray(0, 4)], [0, 97, 115, 109], `${demo}: WASM header`);
   assert.ok(WebAssembly.validate(bytes), `${demo}: valid WASM`);
@@ -33,6 +33,6 @@ for (const examplePath of [
   'examples/still', 'examples/simple', 'examples/grid',
   'examples/animation', 'examples/animation/composite.go',
   'examples/animation/scroll.go', 'examples/framebuffer',
-  'examples/eventloop',
+  'examples/protocols', 'examples/eventloop',
 ]) await access(examplePath);
-console.log('Site links, runtime assets, and six WASM binaries checked.');
+console.log('Site links, runtime assets, and seven WASM binaries checked.');

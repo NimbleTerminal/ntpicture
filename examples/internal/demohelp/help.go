@@ -18,10 +18,15 @@ type Keys struct {
 	Quit, Up, Down, Left, Right, Toggle key.Binding
 	Play, Previous, Next, Restart, Keep key.Binding
 	Center, Sharper, Softer             key.Binding
+	NextBackend, AutoBackend            key.Binding
+	Backend1, Backend2, Backend3        key.Binding
+	Backend4, Backend5                  key.Binding
+	Scene, Modal, MoveModal, Backdrop   key.Binding
 	animation                           bool
 	grid                                bool
 	framebuffer                         bool
 	scroll                              bool
+	protocols                           bool
 }
 
 func New(grid, kitty bool) Keys {
@@ -90,7 +95,59 @@ func Framebuffer(paused, kitty, kittyMode bool) Keys {
 	k.Keep = key.NewBinding(key.WithKeys("Q"), key.WithHelp("Q", "Keep screen & quit"))
 	return k
 }
+
+// Protocols describes the Bubble Tea rendering & compositing showcase. In WASM
+// (native == false), Sixel and iTerm2 protocol switches are disabled because
+// ntwebterm renders Kitty graphics and half-blocks.
+func Protocols(native, animated, paused, modal bool) Keys {
+	k := New(false, false)
+	k.protocols = true
+	playLabel := "Pause"
+	if paused {
+		playLabel = "Play"
+	}
+	sceneLabel := "Animated layers"
+	if animated {
+		sceneLabel = "Still image"
+	}
+	modalLabel := "Show occluder"
+	if modal {
+		modalLabel = "Hide occluder"
+	}
+	k.NextBackend = key.NewBinding(key.WithKeys("p"), key.WithHelp("p", "Next renderer"))
+	k.AutoBackend = key.NewBinding(key.WithKeys("0"), key.WithHelp("0", "Auto"))
+	k.Backend1 = key.NewBinding(key.WithKeys("1"), key.WithHelp("1", "ntpicture Kitty"))
+	k.Backend2 = key.NewBinding(key.WithKeys("2"), key.WithHelp("2", "Tea Kitty"))
+	k.Backend3 = key.NewBinding(key.WithKeys("3"), key.WithHelp("3", "Tea iTerm2"))
+	k.Backend4 = key.NewBinding(key.WithKeys("4"), key.WithHelp("4", "Tea Sixel"))
+	k.Backend5 = key.NewBinding(key.WithKeys("5"), key.WithHelp("5", "Half-blocks"))
+	k.Backend3.SetEnabled(native)
+	k.Backend4.SetEnabled(native)
+	k.Scene = key.NewBinding(key.WithKeys("l"), key.WithHelp("l", sceneLabel))
+	k.Modal = key.NewBinding(key.WithKeys("o"), key.WithHelp("o", modalLabel))
+	k.MoveModal = key.NewBinding(key.WithKeys("m"), key.WithHelp("m", "Move occluder"))
+	k.MoveModal.SetEnabled(modal)
+	k.Backdrop = key.NewBinding(key.WithKeys("b"), key.WithHelp("b", "Backdrop"))
+	k.Play = key.NewBinding(key.WithKeys("space"), key.WithHelp("space", playLabel))
+	k.Play.SetEnabled(animated)
+	k.Up = key.NewBinding(key.WithKeys("up"), key.WithHelp("up", "Up"))
+	k.Down = key.NewBinding(key.WithKeys("down"), key.WithHelp("down", "Down"))
+	k.Left = key.NewBinding(key.WithKeys("left"), key.WithHelp("left", "Left"))
+	k.Right = key.NewBinding(key.WithKeys("right"), key.WithHelp("right", "Right"))
+	k.Up.SetEnabled(modal)
+	k.Down.SetEnabled(modal)
+	k.Left.SetEnabled(modal)
+	k.Right.SetEnabled(modal)
+	k.Keep = key.NewBinding(key.WithKeys("Q"), key.WithHelp("Q", "Keep screen & quit"))
+	return k
+}
 func (k Keys) ShortHelp() []key.Binding {
+	if k.protocols {
+		return []key.Binding{
+			k.NextBackend, k.Backend1, k.Backend2, k.Backend3, k.Backend4, k.Backend5,
+			k.Scene, k.Modal, k.MoveModal, k.Backdrop, k.Play, k.Keep,
+		}
+	}
 	if k.animation {
 		return []key.Binding{k.Play, k.Previous, k.Next, k.Restart, k.Keep}
 	}
@@ -106,6 +163,12 @@ func (k Keys) ShortHelp() []key.Binding {
 	return []key.Binding{k.Quit}
 }
 func (k Keys) FullHelp() [][]key.Binding {
+	if k.protocols {
+		return [][]key.Binding{
+			k.ShortHelp(),
+			{k.Quit},
+		}
+	}
 	if k.grid || k.animation || k.framebuffer || k.scroll {
 		return [][]key.Binding{k.ShortHelp(), {k.Quit}}
 	}
@@ -133,6 +196,15 @@ func (k Keys) View() string {
 		pan := key.NewBinding(key.WithKeys("up", "down", "left", "right"), key.WithHelp("arrows", "Pan"))
 		bindings = []key.Binding{k.Play, pan, k.Center, k.Softer, k.Sharper, k.Toggle, k.Keep}
 	}
+	if k.protocols {
+		pick := key.NewBinding(key.WithKeys("p", "1", "2", "3", "4", "5", "0"), key.WithHelp("0-5/p", "Mode"))
+		scene := key.NewBinding(key.WithKeys("l"), key.WithHelp("l", "Layers"))
+		modal := key.NewBinding(key.WithKeys("o", "m"), key.WithHelp("o/m", "Modal"))
+		backdrop := key.NewBinding(key.WithKeys("b"), key.WithHelp("b", "Bg"))
+		keep := key.NewBinding(key.WithKeys("Q"), key.WithHelp("Q", "Keep"))
+		bindings = []key.Binding{pick, scene, modal, backdrop, k.Play, keep, k.Quit}
+		return h.ShortHelpView(bindings)
+	}
 	if k.grid || k.animation || k.framebuffer || k.scroll {
 		bindings = append(bindings, k.Quit)
 	}
@@ -145,6 +217,10 @@ type Model interface {
 }
 
 func Run(m Model, title string) error {
+	return RunWithOptions(m, title)
+}
+
+func RunWithOptions(m Model, title string, opts ...tea.ProgramOption) error {
 	wrapped, err := bubblehelp.NewModel(m, func(inner tea.Model) bubblehelp.Description {
 		return bubblehelp.Description{
 			Context: strings.ReplaceAll(strings.ToLower(title), " ", "-"), Keys: inner.(Model).HelpKeys(),
@@ -158,5 +234,5 @@ func Run(m Model, title string) error {
 	if err != nil {
 		return err
 	}
-	return booba.Run(wrapped)
+	return booba.Run(wrapped, opts...)
 }

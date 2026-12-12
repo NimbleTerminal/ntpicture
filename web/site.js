@@ -7,6 +7,7 @@ const demos = {
   grid: 'Interactive grid',
   animation: 'GIF & WebP playback',
   framebuffer: 'Live framebuffer',
+  protocols: 'Rendering protocols',
   eventloop: 'Without Bubble Tea',
 };
 const requested = new URLSearchParams(location.search).get('demo');
@@ -38,6 +39,9 @@ if (demo === 'animation') {
 if (demo === 'framebuffer') {
   document.querySelector('#help').textContent = 'Space pauses/plays · arrows/WASD/HJKL pan the viewport · c recenters · [ and ] change Kitty resolution · g toggles glyph/Kitty · Q keeps the screen and quits · q clears and quits. Pause, then pan: the image is re-addressed, not retransmitted.';
 }
+if (demo === 'protocols') {
+  document.querySelector('#help').textContent = '0–5 or p switches renderers (ntpicture Kitty, Bubble Tea View.Images Kitty, and Half-blocks here; Sixel & iTerm2 in native terminals) · l toggles animated Layers · o shows/hides the Z-occluder · m or arrows move it · b toggles backdrop · Q keeps the screen · q quits.';
+}
 if (demo === 'eventloop') {
   document.querySelector('#help').textContent = 'No Bubble Tea here: the program on the right owns the input loop, detects Kitty graphics with Probe, and draws with Render. m switches between Kitty graphics and glyphs · q quits. Click the terminal to focus.';
   // Show the panel before the terminal measures itself, then fill it in.
@@ -63,6 +67,13 @@ async function main() {
   } else if (scroll) {
     go.argv = ['animation', '--scroll'];
     document.querySelector('#help').textContent = 'Mixed still and animated images in a scrollable document. Up/Down/J/K scroll · Space pauses/plays · Home returns to top · g toggles glyph/Kitty · Q keeps the screen · q clears and quits.';
+  } else if (demo === 'protocols') {
+    const params = new URLSearchParams(location.search);
+    const argv = ['protocols'];
+    const proto = params.get('protocol');
+    if (proto) argv.push('-protocol', proto);
+    if (params.get('layers') === '1') argv.push('-layers');
+    go.argv = argv;
   }
   const response = await fetch(`demos/${demo}.wasm`);
   if (!response.ok) throw new Error(`Download failed (${response.status})`);
