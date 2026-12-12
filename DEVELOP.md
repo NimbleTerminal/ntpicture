@@ -1,6 +1,6 @@
 # Development
 
-Use Go 1.27.2 for development and CI (the module minimum is Go 1.26). Both
+Use Go 1.27.5 for development and CI (the module minimum is Go 1.26). Both
 native and browser WASM builds use upstream Bubble Tea (`v2.3.0+`). Generated
 native binaries belong in `bin/`, WASM output in `web/demos/`,
 and installed QA tools in `.task/bin/`; all are ignored. Do not commit browser

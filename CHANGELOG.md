@@ -22,6 +22,10 @@
   `Probe`, `Render`, and `Print` (`RenderSixel`, `RenderITerm2`,
   `ProbeOptions.Mode`, and `ProbeResult.{Mode,Sixel,ITerm2}`), and update the
   `print` (`-mode sixel|iterm2`) and `eventloop` examples.
+- Refresh dependencies: `nimbleterminal.dev/ntmediabox` v0.3.0,
+  `nimbleterminal.dev/ntconfine` v0.4.0, `golang.org/x/image` v0.49.0,
+  `golang.org/x/sys` v0.51.0, and `nimbleterminal.dev/booba` v0.14.0 and
+  `charm.land/bubbles/v2` v2.2.2 in the examples.
 
 ## v0.2.0 (2026-11-11)
 

@@ -8,7 +8,7 @@ Guidance for coding agents working in this repository.
 v2 apps (and, through `Render`/`Print`, in any Go program), using Kitty, iTerm2,
 or Sixel graphics where supported and colored half-block glyphs elsewhere. It
 was extracted from NTCharts and Gloss, which (along with ntqrcode) are its main
-consumers. Develop with Go 1.27.2; the module minimum is Go 1.26.
+consumers. Develop with Go 1.27.5; the module minimum is Go 1.26.
 
 Longer-form docs: `README.md` (API overview), `DEVELOP.md` (tooling, acceptance
 records, benchmarks, release steps), `MIGRATION.md` (extraction status and
