@@ -1,5 +1,12 @@
 # `ntpicture` CHANGELOG
 
+## Unreleased
+
+### v0.3.2
+
+- Fix a race when Bubble Tea runs image support requests for `TeaImages` or
+  `PictureTeaImage` concurrently with `Close`, `Keep`, or `KeepOnMainScreen`.
+
 ## v0.3.1 (2026-12-13)
 
 - `TerminalSession.Init` now sends `tea.RequestImageSupport` unless the image

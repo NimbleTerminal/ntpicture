@@ -294,8 +294,9 @@ func (p *Picture) requestImageSupportCmd() tea.Cmd {
 	if p.session().Snapshot().ImageProtocol != tea.ImageProtocolAuto {
 		return nil
 	}
+	ctx := p.lifetime
 	return func() tea.Msg {
-		if p.closed {
+		if ctx.Err() != nil {
 			return nil
 		}
 		return tea.RequestImageSupport()
