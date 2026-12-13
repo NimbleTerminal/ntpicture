@@ -312,6 +312,20 @@ v.Images = append(v.Images, pic.TeaImages(area.Min.X, area.Min.Y, modalRect)...)
 return v
 ```
 
+Sixel has two constraints worth planning for:
+
+- Terminals draw Sixel in six-pixel bands. An image whose pixel height is not
+  a multiple of six can lose up to five rows of pixels at the bottom edge, so
+  leave padding around content that must stay exact, such as a QR code's quiet
+  zone.
+- A Sixel image on the last row of the screen scrolls it. On the alternate
+  screen Bubble Tea cuts the image off above that row; inline, it adds a blank
+  row below the view. Keep Sixel overlays off the bottom row.
+
+Bubble Tea sizes an overlay from its own cell size, reported in
+`tea.ImageSupportMsg`. Forward that message so the session and the renderer
+agree on cell pixels.
+
 `DisplayedMode()` reports the `PictureMode` of the currently committed placement
 while an asynchronous mode transition prepares its replacement. See
 [examples/protocols](./examples/protocols/README.md) for an interactive
@@ -352,8 +366,76 @@ session automatically. `ToggleMode()` switches between glyphs and graphics
 (`PictureKitty` or `PictureTeaImage`) when supported.
 
 With `AutoMode`, pictures use glyphs until the terminal confirms Kitty support.
-Explicitly disabling Kitty skips its probes. Close a shared session on shutdown
+Explicitly disabling Kitty skips ntpicture's Kitty probes; Bubble Tea's image
+support check still sends its own. Close a shared session on shutdown
 after closing its pictures and running their cleanup commands.
+
+### Host-managed discovery (`HostGeometry`)
+
+There are two ways to run discovery. Most programs let the picture do it:
+
+```go
+pic := ntpicture.New(ntpicture.Options{AutoMode: true, TeaImages: true})
+```
+
+A host that must apply geometry itself (exact pixels, for example) sets
+`Options.HostGeometry`. Such a picture ignores terminal messages and
+`AutoMode`. The host runs the session, which does the discovery, and applies
+the result:
+
+```go
+session := ntpicture.NewTerminalSession(ntpicture.TerminalOptions{})
+pic := ntpicture.New(ntpicture.Options{Session: session, HostGeometry: true})
+
+func (m model) Init() tea.Cmd { return tea.Batch(m.session.Init(), m.pic.Init()) }
+
+func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+    cmds := []tea.Cmd{m.session.Update(msg), m.pic.Update(msg)}
+    if msg, ok := msg.(ntpicture.TerminalSessionMsg); ok && msg.Session == m.session {
+        st := m.session.Snapshot()
+        mode := st.PreferredMode(true) // Kitty, then Sixel/iTerm2 overlays, then glyphs
+        cmds = append(cmds, m.pic.Submit(ntpicture.Frame{ /* image, cells, */ Mode: mode,
+            CellWidth: st.CellPixelWidth, CellHeight: st.CellPixelHeight}))
+    }
+    return m, tea.Batch(cmds...)
+}
+```
+
+`session.Init()` sends `tea.RequestImageSupport`, so
+`TerminalState.ImageProtocol` is filled in once the host forwards
+`tea.ImageSupportMsg` to the session. In `View`, compose
+`pic.TeaImages(x, y)` into `tea.View.Images` as shown above; `View()` alone
+draws nothing in `PictureTeaImage` mode.
+
+### What renders where
+
+For a `Picture` with `AutoMode` and `TeaImages`:
+
+| Environment | Rendering |
+| --- | --- |
+| Terminal answers the Kitty graphics query | Kitty |
+| iTerm2, WezTerm, or mintty, outside tmux | iTerm2 inline images (`PictureTeaImage`) |
+| Terminal reports Sixel | Sixel (`PictureTeaImage`) |
+| tmux with `allow-passthrough on`, Kitty-capable outer terminal | Kitty |
+| tmux built with Sixel, attached client advertises it | Sixel (`PictureTeaImage`) |
+| tmux otherwise, and everything else | Half-block glyphs |
+
+Without `TeaImages` the choice is Kitty or glyphs. Upgrading ntpicture does
+not by itself turn on Sixel or iTerm2: the host has to set `TeaImages` and
+compose the overlays.
+
+Inside tmux, Sixel support is tmux's answer, not the outer terminal's, and
+tmux only draws it for clients whose terminal features include `sixel`. To see
+what tmux believes about each attached client:
+
+```sh
+tmux list-clients -F '#{client_termname} #{client_termfeatures}'
+```
+
+`NT_KITTY=unsupported` (or `TerminalOptions.Kitty`) turns off Kitty only. A
+`TeaImages` picture still uses Sixel or iTerm2 when the terminal has them. To
+force glyphs everywhere, also leave `TeaImages` off or call
+`SetMode(ntpicture.PictureGlyph)`.
 
 See [Kitty graphics](./KITTY.md) for capability detection and overrides,
 transport formats, shared-memory cleanup, tmux, frame updates, and playback

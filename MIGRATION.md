@@ -1,4 +1,38 @@
-# Migrating from NTCharts picture
+# Migration
+
+Two guides: upgrading between ntpicture releases, and
+[migrating from NTCharts picture](#migrating-from-ntcharts-picture).
+
+## Upgrading between ntpicture releases
+
+### To v0.3.x
+
+| Before | After |
+| --- | --- |
+| Bubble Tea browser fork and `wasm.work` | Upstream `charm.land/bubbletea/v2` v2.3.0 or later |
+| Choosing between Kitty and glyphs from `TerminalState.Kitty` | Also consider `TerminalState.ImageProtocol`, or call `TerminalState.PreferredMode` (v0.3.1) |
+| `pic.View()` alone | Unchanged for Kitty and glyphs. For Sixel and iTerm2, set `Options.TeaImages` and append `pic.TeaImages(x, y)` to `tea.View.Images` |
+| `HostGeometry` pictures with a host-run session | On v0.3.0, batch `tea.RequestImageSupport` yourself. From v0.3.1, `session.Init()` sends it |
+| Forwarding `uv.CellSizeEvent` and Kitty replies | Also forward `tea.ImageSupportMsg`, `uv.PixelSizeEvent`, and `tea.WindowSizeMsg` |
+
+Upgrading the dependency does not enable Sixel or iTerm2 on its own. Existing
+pictures keep choosing between Kitty and glyphs until the host opts in.
+
+### To v0.2.x
+
+| Before | After |
+| --- | --- |
+| `NTPICTURE_KITTY` | `NT_KITTY` |
+| `NTPICTURE_TMUX_PASSTHROUGH` | `NT_TMUX` |
+| `NTPICTURE_REQUIRE_SANDBOX` (tests) | `NT_REQUIRE_SANDBOX` |
+
+The old names are ignored without warning. A test that sets one silently runs
+with real detection instead, so check that every override still produces the
+capability the test expects.
+
+## Migrating from NTCharts picture
+
+The rest of this document covers the move from NTCharts.
 
 ## Choose a migration path
 

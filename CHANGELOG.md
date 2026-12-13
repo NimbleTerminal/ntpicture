@@ -11,6 +11,9 @@
   The `legacy` default session is unchanged.
 - Add `TerminalState.PreferredMode(teaImages bool)`, the mode selection
   `Options.AutoMode` uses, for hosts that apply geometry themselves.
+- Document host-managed discovery, what renders in which terminal and under
+  tmux, Sixel's band and bottom-row limits, and that `NT_KITTY=unsupported`
+  disables Kitty only. Add an upgrade checklist to `MIGRATION.md`.
 
 ## v0.3.0 (2026-12-12)
 
