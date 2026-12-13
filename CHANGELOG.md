@@ -9,6 +9,8 @@
   device-attributes queries even when Kitty is disabled, and a terminal that
   reports no cell size now gets Bubble Tea's 10x20 default instead of 8x16.
   The `legacy` default session is unchanged.
+- Add `TerminalState.PreferredMode(teaImages bool)`, the mode selection
+  `Options.AutoMode` uses, for hosts that apply geometry themselves.
 
 ## v0.3.0 (2026-12-12)
 

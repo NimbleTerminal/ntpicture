@@ -47,6 +47,22 @@ type TerminalState struct {
 	EnvSignalled                         bool
 }
 
+// PreferredMode resolves the snapshot into the mode Options.AutoMode selects:
+// PictureKitty when Kitty graphics are supported; otherwise PictureTeaImage
+// when teaImages is true (the host composes TeaImages(...) into
+// tea.View.Images) and Bubble Tea reported Sixel or iTerm2; otherwise
+// PictureGlyph. Hosts that apply geometry themselves (Options.HostGeometry)
+// pass the result to SetMode or Frame.Mode.
+func (s TerminalState) PreferredMode(teaImages bool) PictureMode {
+	if s.Kitty == KittyCapabilitySupported {
+		return PictureKitty
+	}
+	if teaImages && (s.ImageProtocol == tea.ImageProtocolSixel || s.ImageProtocol == tea.ImageProtocolITerm2) {
+		return PictureTeaImage
+	}
+	return PictureGlyph
+}
+
 // TerminalSessionMsg announces a discovery or geometry change. Match Session
 // before handling it. State is the snapshot at emission; Snapshot returns the
 // current state if a newer event has already arrived. Duplicate Init calls on

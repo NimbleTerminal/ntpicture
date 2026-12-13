@@ -284,13 +284,7 @@ type teaImagePreparedMsg struct {
 }
 
 func (p *Picture) autoModeFor(state TerminalState) PictureMode {
-	if state.Kitty == KittyCapabilitySupported {
-		return PictureKitty
-	}
-	if p != nil && p.opts.TeaImages && (state.ImageProtocol == tea.ImageProtocolSixel || state.ImageProtocol == tea.ImageProtocolITerm2) {
-		return PictureTeaImage
-	}
-	return PictureGlyph
+	return state.PreferredMode(p != nil && p.opts.TeaImages)
 }
 
 func (p *Picture) requestImageSupportCmd() tea.Cmd {

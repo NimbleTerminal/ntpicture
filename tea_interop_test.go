@@ -394,3 +394,34 @@ func TestTerminalSessionInitRequestsImageSupport(t *testing.T) {
 		t.Fatal("a session with a host-supplied protocol must not request image support")
 	}
 }
+
+func TestTerminalStatePreferredMode(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		state     TerminalState
+		teaImages bool
+		want      PictureMode
+	}{
+		{"kitty wins over sixel", TerminalState{Kitty: KittyCapabilitySupported, ImageProtocol: tea.ImageProtocolSixel}, true, PictureKitty},
+		{"kitty without overlays", TerminalState{Kitty: KittyCapabilitySupported}, false, PictureKitty},
+		{"sixel with overlays", TerminalState{Kitty: KittyCapabilityUnsupported, ImageProtocol: tea.ImageProtocolSixel}, true, PictureTeaImage},
+		{"iterm2 with overlays", TerminalState{ImageProtocol: tea.ImageProtocolITerm2}, true, PictureTeaImage},
+		{"sixel without overlays", TerminalState{ImageProtocol: tea.ImageProtocolSixel}, false, PictureGlyph},
+		{"kitty protocol but kitty disabled", TerminalState{Kitty: KittyCapabilityUnsupported, ImageProtocol: tea.ImageProtocolKitty}, true, PictureGlyph},
+		{"half blocks", TerminalState{ImageProtocol: tea.ImageProtocolHalfBlocks}, true, PictureGlyph},
+		{"unknown", TerminalState{}, true, PictureGlyph},
+	} {
+		if got := tc.state.PreferredMode(tc.teaImages); got != tc.want {
+			t.Errorf("%s: PreferredMode(%v) = %v, want %v", tc.name, tc.teaImages, got, tc.want)
+		}
+	}
+
+	// AutoMode pictures resolve through the same function.
+	s := NewTerminalSession(TerminalOptions{Kitty: KittyCapabilityUnsupported, SharedMemory: KittyCapabilityUnsupported, ImageProtocol: tea.ImageProtocolSixel})
+	defer s.Close()
+	p := New(Options{Session: s, AutoMode: true, TeaImages: true})
+	defer func() { _ = p.Close() }()
+	if got, want := p.Mode(), s.Snapshot().PreferredMode(true); got != want {
+		t.Fatalf("AutoMode picture mode = %v, PreferredMode = %v", got, want)
+	}
+}
