@@ -328,6 +328,16 @@ on macOS (terminal and browser versions not recorded); detailed per-terminal
 visual acceptance records for Sixel, iTerm2, Kitty, and browser Canvas2D/WebGL
 remain to be logged separately from these automated checks.
 
+#### 2026-12-13, v0.3.1: session image-support request and PreferredMode
+
+Checked on macOS (Darwin 27.2.0, arm64) with Go 1.27.5 and Node v26.15.0 at
+revision `fd58215`. Full `task ci` passed, including the native POSIX
+`shm_open` shared-memory tests and the Node WASM smoke checks. These are
+protocol and unit checks only. No terminal or browser was looked at for this
+release: the `TerminalSession.Init` image-support request, the `protocols`
+inspector rows, and the README's Sixel and tmux statements have no visual
+acceptance record yet. `task consumers` and `task browser-check` were not run.
+
 For a native operator check, first run `task build-examples` from the repository
 root. Then run `./bin/ntpicture-animation` in Kitty (or record Ghostty
 separately), resize while playing, alternate Space and comma/period/Home, then

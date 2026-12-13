@@ -11,7 +11,7 @@ require (
 	github.com/charmbracelet/x/term v0.2.2
 	github.com/spf13/pflag v1.1.0
 	nimbleterminal.dev/booba v0.14.0
-	nimbleterminal.dev/ntpicture v0.3.0
+	nimbleterminal.dev/ntpicture v0.3.1
 )
 
 require (

@@ -1,6 +1,6 @@
 # `ntpicture` CHANGELOG
 
-## Unreleased
+## v0.3.1 (2026-12-13)
 
 - `TerminalSession.Init` now sends `tea.RequestImageSupport` unless the image
   protocol is already set. Pictures with `Options.HostGeometry` never request
