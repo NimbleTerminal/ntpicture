@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"image"
 	"image/color"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -360,5 +361,36 @@ func TestPictureTeaImageRendersSixelAndITerm2InBubbleTeaProgram(t *testing.T) {
 				t.Fatalf("expected %s sequence %q in Bubble Tea output, got %q", tc.name, tc.wantSeq, out.String())
 			}
 		})
+	}
+}
+
+func requestsImageSupport(cmd tea.Cmd) bool {
+	want := reflect.TypeOf(tea.RequestImageSupport())
+	for _, msg := range probeMessages(cmd) {
+		if reflect.TypeOf(msg) == want {
+			return true
+		}
+	}
+	return false
+}
+
+func TestTerminalSessionInitRequestsImageSupport(t *testing.T) {
+	t.Setenv("NT_KITTY", "")
+	opts := TerminalOptions{Kitty: KittyCapabilityUnsupported, SharedMemory: KittyCapabilityUnsupported}
+
+	s := NewTerminalSession(opts)
+	defer s.Close()
+	if !requestsImageSupport(s.Init()) {
+		t.Fatal("Init must request image support")
+	}
+	if requestsImageSupport(s.Init()) {
+		t.Fatal("a duplicate Init must not request image support again")
+	}
+
+	opts.ImageProtocol = tea.ImageProtocolSixel
+	known := NewTerminalSession(opts)
+	defer known.Close()
+	if requestsImageSupport(known.Init()) {
+		t.Fatal("a session with a host-supplied protocol must not request image support")
 	}
 }

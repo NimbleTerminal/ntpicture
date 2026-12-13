@@ -23,7 +23,8 @@ import (
 type TerminalOptions struct {
 	Kitty, SharedMemory KittyCapability
 	// ImageProtocol sets the Bubble Tea image protocol when already known by
-	// the host. ImageProtocolAuto leaves it to discovery via tea.ImageSupportMsg.
+	// the host. ImageProtocolAuto leaves it to discovery: Init sends
+	// tea.RequestImageSupport and the answer arrives as tea.ImageSupportMsg.
 	ImageProtocol tea.ImageProtocol
 	// VirtualPlacement overrides U=1 feature detection for Unicode placeholders.
 	VirtualPlacement KittyCapability
@@ -374,6 +375,16 @@ func (s *TerminalSession) Init() tea.Cmd {
 		}
 		return requestCellSize()()
 	}}
+	// Ask Bubble Tea how the terminal draws images, so ImageProtocol is
+	// discovered even when no picture requests it (Options.HostGeometry).
+	if s.state.ImageProtocol == tea.ImageProtocolAuto {
+		cmds = append(cmds, func() tea.Msg {
+			if s.closed.Load() {
+				return nil
+			}
+			return tea.RequestImageSupport()
+		})
+	}
 	if query != "" {
 		cmds = append(cmds, func() tea.Msg {
 			if s.closed.Load() {

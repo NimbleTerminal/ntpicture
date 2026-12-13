@@ -1,5 +1,15 @@
 # `ntpicture` CHANGELOG
 
+## Unreleased
+
+- `TerminalSession.Init` now sends `tea.RequestImageSupport` unless the image
+  protocol is already set. Pictures with `Options.HostGeometry` never request
+  it, so a host-run session used to leave `ImageProtocol` undiscovered. Visible
+  differences: Bubble Tea's check sends its own Kitty, terminal-name, and
+  device-attributes queries even when Kitty is disabled, and a terminal that
+  reports no cell size now gets Bubble Tea's 10x20 default instead of 8x16.
+  The `legacy` default session is unchanged.
+
 ## v0.3.0 (2026-12-12)
 
 - Upgrade to `charm.land/bubbletea/v2` v2.3.0 (`x/ansi` v0.12.0 and refreshed

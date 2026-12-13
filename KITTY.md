@@ -10,7 +10,8 @@ optional frame optimizations. For component setup and lifecycle, start with
 Kitty support is queried even when the terminal has no recognized environment
 identifier. Images stay in glyph mode until a positive response arrives; an
 unanswered probe falls back after 250 ms, and late positive replies are accepted.
-Explicitly disabling Kitty skips its probes. Environment hints are reported
+Explicitly disabling Kitty skips ntpicture's probes (Bubble Tea's image support
+check still sends its own Kitty query). Environment hints are reported
 through `TerminalState.EnvSignalled`; they do not enable graphics or frame
 optimizations without positive probe replies.
 
