@@ -14,6 +14,8 @@
 - Document host-managed discovery, what renders in which terminal and under
   tmux, Sixel's band and bottom-row limits, and that `NT_KITTY=unsupported`
   disables Kitty only. Add an upgrade checklist to `MIGRATION.md`.
+- The `protocols` inspector card also reports the terminal name, multiplexer,
+  Kitty and shared-memory capability, cell size, and window size.
 
 ## v0.3.0 (2026-12-12)
 

@@ -40,6 +40,9 @@ switch live while `3` (iTerm2) and `4` (Sixel) are gated.
   Under `View.Images` (Sixel, iTerm2, Kitty), `TeaImages` clips non-overlapping
   slices around the card with `SubtractRects` so overlays never bleed over UI
   dialogs.
+  The card also reports what detection saw: terminal name, multiplexer, Kitty
+  and shared-memory capability, cell size, and window size. Use it to compare
+  terminals or to see why a renderer was chosen.
 - `m` / arrow keys: move the floating occluder card across the image.
 - `b`: toggle the styled two-tone `lipgloss.Canvas` cell background behind
   transparent and semi-transparent pixels.

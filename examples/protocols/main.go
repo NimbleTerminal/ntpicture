@@ -699,6 +699,14 @@ func (m *model) renderModalCard(width, sliceCount int) string {
 		labelStyle.Render("Scene:    ") + valStyle.Render(sceneLabel),
 		labelStyle.Render("Raster:   ") + valStyle.Render(fmt.Sprintf("%dx%d px (%dx%d cells)", rg.Pixels.X, rg.Pixels.Y, rg.Cells.X, rg.Cells.Y)),
 	}
+	// Diagnostics: what detection saw, for comparing terminals and multiplexers.
+	st := m.session.Snapshot()
+	lines = append(lines,
+		labelStyle.Render("Terminal: ")+valStyle.Render(terminalName()),
+		labelStyle.Render("Mux:      ")+valStyle.Render(multiplexerName(st.TmuxPassthrough)),
+		labelStyle.Render("Kitty:    ")+valStyle.Render(capabilityLabel(st.Kitty)+", shm "+capabilityLabel(st.SharedMemory)),
+		labelStyle.Render("Cells:    ")+valStyle.Render(fmt.Sprintf("%dx%d px, window %dx%d", st.CellPixelWidth, st.CellPixelHeight, m.state.width, m.state.height)),
+	)
 	for i := range lines {
 		lines[i] = lipgloss.NewStyle().MaxWidth(innerW).Render(lines[i])
 	}
@@ -710,6 +718,37 @@ func (m *model) renderModalCard(width, sliceCount int) string {
 		Background(lipgloss.Color("235")).
 		Padding(0, 1).
 		Render(strings.Join(lines, "\n"))
+}
+
+func terminalName() string {
+	for _, key := range []string{"TERM_PROGRAM", "TERM"} {
+		if v := os.Getenv(key); v != "" {
+			return v
+		}
+	}
+	return "unknown"
+}
+
+func multiplexerName(tmuxPassthrough bool) string {
+	switch {
+	case os.Getenv("TMUX") != "":
+		return "tmux"
+	case tmuxPassthrough:
+		return "tmux (NT_TMUX)"
+	case os.Getenv("STY") != "":
+		return "screen"
+	}
+	return "none"
+}
+
+func capabilityLabel(c picture.KittyCapability) string {
+	switch c {
+	case picture.KittyCapabilitySupported:
+		return "supported"
+	case picture.KittyCapabilityUnsupported:
+		return "unsupported"
+	}
+	return "unknown"
 }
 
 func (m *model) activeGeometry() picture.RasterGeometry {
