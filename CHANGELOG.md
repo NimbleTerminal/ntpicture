@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Use the optimized Ultraviolet renderer in native and browser demos. The
+  library continues to use upstream Ultraviolet.
+
 ### v0.3.2
 
 - Fix a race when Bubble Tea runs image support requests for `TeaImages` or

@@ -33,4 +33,7 @@ require (
 
 replace nimbleterminal.dev/ntpicture => ..
 
+// Use the optimized renderer in both native and browser demos.
+replace github.com/charmbracelet/ultraviolet => github.com/neomantra/ultraviolet v0.0.0-20261214174418-9b407e825b29
+
 tool nimbleterminal.dev/booba/cmd/booba-assets

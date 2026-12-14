@@ -589,6 +589,24 @@ natively and in the browser via
 [booba](https://github.com/NimbleTerminal/booba). The examples are a
 separate Go module, so booba isn't a dependency of the library.
 
+### Optional Ultraviolet renderer
+
+The native and browser demos use an
+[Ultraviolet fork](https://github.com/neomantra/ultraviolet/commit/9b407e825b29442f5c5ef44ef173bdfee8b76306)
+that reduces the work Bubble Tea does when drawing Kitty placeholder grids
+and comparing unchanged rows. The library uses upstream Ultraviolet.
+`StableID` works with either renderer.
+
+To try the same renderer in your application, add this line to the
+application's `go.mod` and run `go mod tidy`. Go only applies replacements
+from the main module when building outside a workspace.
+
+```go
+replace github.com/charmbracelet/ultraviolet => github.com/neomantra/ultraviolet v0.0.0-20261214174418-9b407e825b29
+```
+
+Remove the line and run `go mod tidy` again to return to upstream.
+
 ## Open Collaboration
 
 Run `task ci` before submitting changes. See [DEVELOP.md](./DEVELOP.md) for

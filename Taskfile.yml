@@ -36,6 +36,22 @@ tasks:
   test:
     desc: Run native tests (requires POSIX shared memory on macOS/Linux)
     cmds: ['go test -mod=readonly ./...', 'go -C examples test -mod=readonly ./...']
+  test-ultraviolet-fork:
+    desc: Run the library tests with the Ultraviolet fork pinned by the demos
+    cmds:
+      - |
+        set -eu
+        tmp="$(mktemp -d)"
+        trap 'rm -f "$tmp/go.mod" "$tmp/go.sum"; rmdir "$tmp"' EXIT
+        cp go.mod "$tmp/go.mod"
+        cp go.sum "$tmp/go.sum"
+        uv=github.com/charmbracelet/ultraviolet
+        fork=github.com/neomantra/ultraviolet
+        version="$(go -C examples list -mod=readonly -m "$uv" | awk -v fork="$fork" '$3 == "=>" && $4 == fork {print $5}')"
+        test -n "$version" || { echo "Missing Ultraviolet fork pin in examples/go.mod" >&2; exit 1; }
+        go mod edit -modfile="$tmp/go.mod" -replace="$uv=$fork@$version"
+        grep -F "$fork " examples/go.sum >> "$tmp/go.sum"
+        go test -modfile="$tmp/go.mod" -mod=readonly ./...
   test-race:
     desc: Run native tests with the race detector
     cmds: ['go test -mod=readonly -race ./...', 'go -C examples test -mod=readonly -race ./...']

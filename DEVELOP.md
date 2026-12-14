@@ -9,6 +9,7 @@ build output.
 ```sh
 task ci                  # same gate as GitHub Actions; includes network scans
 task test                # native tests
+task test-ultraviolet-fork # optional native library tests with the demos' renderer
 task test-no-cgo          # direct transport fallback
 task build-ex-still       # bin/ntpicture-still
 task run-still
@@ -23,6 +24,14 @@ compiler for native shared memory and the race detector. `task --list-all` lists
 maintenance tasks. CI runs on Linux and macOS for their distinct shared memory
 implementations and cross-compiles Windows. Both native and browser tasks
 explicitly use `GOWORK=off`.
+
+The root module tests against upstream Ultraviolet. Native and WASM demos
+use the renderer fork pinned in `examples/go.mod`. To check the library
+against that same pin, run `task test-ultraviolet-fork`. It copies the
+root module files to a temporary directory and uses the demos' replacement
+and checksums for that run. When updating the pin, also update the
+[application example](README.md#optional-ultraviolet-renderer) and run
+`task notices`.
 
 `task vulncheck` installs the same pinned govulncheck version as ntqrcode, then
 scans native tests and the WASM dependency graph. It requires network access to
@@ -411,7 +420,7 @@ publish.
 
 Run `task notices` after dependency updates, then review and commit
 THIRD_PARTY_NOTICES.md. `task notices-check` enforces that generated text in CI.
-The generator includes both upstream/native and forked/WASM dependencies, the Go
+The generator includes native and WASM dependencies from both modules, the Go
 runtime, and the vendored browser runtime license texts. Review `web/licenses/`
 when updating booba; its module does not ship those license files alongside the
 exported ghostty-web assets.
