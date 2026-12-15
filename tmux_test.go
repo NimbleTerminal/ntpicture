@@ -2,11 +2,14 @@ package ntpicture
 
 import (
 	"image"
+	"image/color"
 	"math/rand/v2"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -169,5 +172,48 @@ func TestEnvironmentOverrides(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestLegacyModelUpdateWrapsKittyUploadInSynchronizedOutput(t *testing.T) {
+	origPassthrough := tmuxPassthroughEnabled.Load()
+	origCap := KittySupported()
+	defer func() {
+		SetTmuxPassthrough(origPassthrough)
+		ForceKittyCapability(origCap)
+	}()
+
+	ForceKittyCapability(KittyCapabilitySupported)
+	for _, passthrough := range []bool{false, true} {
+		SetTmuxPassthrough(passthrough)
+		m := NewModelWithConfig(Config{Fit: FitFill, CellPixelWidth: 2, CellPixelHeight: 2})
+		m.mode = PictureKitty
+		m.cols, m.rows = 2, 2
+		img := image.NewRGBA(image.Rect(0, 0, 4, 4))
+		img.SetRGBA(0, 0, color.RGBA{A: 255})
+		m.img = img
+
+		frame := m.renderCmd()().(KittyFrameMsg)
+		seqCmd := m.Update(frame)
+		if seqCmd == nil {
+			t.Fatalf("passthrough=%v: Update returned nil cmd", passthrough)
+		}
+		seqVal := reflect.ValueOf(seqCmd())
+		if seqVal.Kind() != reflect.Slice || seqVal.Len() < 1 {
+			t.Fatalf("passthrough=%v: expected sequence slice, got %T", passthrough, seqCmd())
+		}
+		rawMsg, ok := seqVal.Index(0).Interface().(tea.Cmd)().(tea.RawMsg)
+		if !ok {
+			t.Fatalf("passthrough=%v: expected tea.RawMsg", passthrough)
+		}
+		raw, _ := rawMsg.Msg.(string)
+		wantPrefix := tmuxWrap(ansi.SetModeSynchronizedOutput)
+		wantSuffix := tmuxWrap(ansi.ResetModeSynchronizedOutput)
+		if !strings.HasPrefix(raw, wantPrefix) || !strings.HasSuffix(raw, wantSuffix) {
+			t.Fatalf("passthrough=%v: raw upload not bracketed in synchronized output: %q", passthrough, raw)
+		}
+		if raw != wantPrefix+frame.APC+wantSuffix {
+			t.Fatalf("passthrough=%v: unexpected raw payload", passthrough)
+		}
 	}
 }

@@ -126,7 +126,7 @@ func (transport kittyTransport) buildKittySharedMemoryAPC(img image.Image, id, c
 
 // Commands run concurrently and may finish out of order. This state is shared
 // by the model and its captured commands, so superseded commands cannot publish
-// orphaned objects. Native submitted frames are retained until consumption;
+// orphaned objects. Submitted frames are retained until terminal consumption;
 // object creation caps their total size if the terminal stops reading.
 type kittySharedState struct {
 	mu        sync.Mutex

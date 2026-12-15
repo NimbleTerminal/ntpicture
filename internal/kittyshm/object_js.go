@@ -4,8 +4,30 @@ package kittyshm
 
 import (
 	"fmt"
+	"sync"
 	"syscall/js"
+	"time"
 )
+
+const browserRetireTimeout = 5 * time.Second
+
+func (item *pendingItem) setStop(stop func()) {
+	if item == nil || stop == nil {
+		return
+	}
+	item.mu.Lock()
+	if item.released.Load() {
+		item.mu.Unlock()
+		stop()
+		return
+	}
+	prev := item.stop
+	item.stop = stop
+	item.mu.Unlock()
+	if prev != nil {
+		prev()
+	}
+}
 
 func registry() js.Value {
 	return js.Global().Get("ghosttyKittySharedMemory")
@@ -54,6 +76,8 @@ func Create(size int, fill func([]byte) error) (obj *Object, err error) {
 	array := js.Global().Get("Uint8Array").New(size)
 	js.CopyBytesToJS(array, data)
 	r.Call("set", name, array)
+
+	hasFn := r.Get("has").Type() == js.TypeFunction
 	obj = &Object{Name: name, Size: size, unlink: func() (err error) {
 		defer func() {
 			if p := recover(); p != nil {
@@ -68,19 +92,53 @@ func Create(size int, fill func([]byte) error) (obj *Object, err error) {
 		item.release()
 		return nil
 	}}
-	if r.Get("has").Type() == js.TypeFunction {
-		item.bind(obj, func() (consumed bool) {
-			if obj.Done() {
-				return true
-			}
+	check := func() bool {
+		if obj.done.Load() {
+			return true
+		}
+		if !hasFn {
+			return false
+		}
+		gone := false
+		func() {
 			defer func() {
 				if recover() != nil {
-					consumed = false
+					gone = false
 				}
 			}()
-			return !r.Call("has", name).Bool()
+			gone = !r.Call("has", name).Bool()
+		}()
+		if !gone {
+			return false
+		}
+		item.release()
+		obj.done.Store(true)
+		return true
+	}
+	obj.check = check
+	if hasFn {
+		item.bind(obj, check)
+	}
+	var retireOnce sync.Once
+	obj.retire = func() {
+		retireOnce.Do(func() {
+			retireJS(obj, item, browserRetireTimeout)
 		})
 	}
 	success = true
 	return obj, nil
+}
+
+// Browser terminals poll Bubble Tea's WASM output buffer asynchronously (e.g.
+// every 16 ms in BoobaWasmAdapter) and delete the Map entry when parsing the
+// t=s APC. Keep retired frames in the registry until consumed, or reap them
+// after timeout if the terminal never reads the frame.
+func retireJS(obj *Object, item *pendingItem, timeout time.Duration) {
+	if obj.Done() {
+		return
+	}
+	timer := time.AfterFunc(timeout, func() {
+		_ = obj.Unlink()
+	})
+	item.setStop(func() { timer.Stop() })
 }

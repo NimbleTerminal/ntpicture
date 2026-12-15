@@ -52,7 +52,9 @@ PNG (`KittyFormatPNG`, default), raw RGBA (`KittyFormatRGBA`), and
 zlib-compressed (`KittyFormatZlib`) encodings. Setting
 `Config{KittyMedium: KittyMediumSharedMemory}` sends raw RGBA through shared
 memory where available: POSIX shared memory natively (CGO is required on macOS)
-and the `globalThis.ghosttyKittySharedMemory` registry in the browser. If
+and the `globalThis.ghosttyKittySharedMemory` registry in the browser (submitted
+entries remain in the registry until the terminal consumes them, bounded by the
+64 MiB pending cap and a five-second abandoned-frame timeout). If
 shared memory is unavailable or fails, output falls back to direct transmission
 in the configured `KittyFormat`. tmux passthrough is supported. Glyph output
 uses colored half blocks, two pixel rows per cell.

@@ -305,7 +305,7 @@ func (m *legacyModel) Update(msg tea.Msg) tea.Cmd {
 		modelID, grid := m.modelID, frame.Grid
 		gridCols, gridRows, gridID := m.cols, m.rows, m.kittyID
 		return tea.Sequence(
-			tea.Raw(frame.APC),
+			tea.Raw(legacyTransport().synchronizedUpload(frame.APC)),
 			func() tea.Msg {
 				return applyKittyGridMsg{modelID: modelID, cols: gridCols, rows: gridRows, kittyID: gridID, grid: grid}
 			},

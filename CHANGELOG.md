@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Retain retired browser Kitty shared-memory (`t=s`) frames in
+  `ghosttyKittySharedMemory` until terminal consumption (with a 5 s
+  abandoned-frame timeout) and wrap `legacy.Model` Kitty uploads in DEC mode
+  2026 synchronized output, fixing frame-drop flicker in fast WebGPU browsers.
 - Use the optimized Ultraviolet renderer in native and browser demos. The
   library continues to use upstream Ultraviolet.
 
