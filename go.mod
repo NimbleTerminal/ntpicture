@@ -3,10 +3,10 @@ module nimbleterminal.dev/ntpicture
 go 1.26.8
 
 require (
-	charm.land/bubbletea/v2 v2.3.0
-	github.com/charmbracelet/ultraviolet v0.0.0-20261204153200-39a299002c94
+	charm.land/bubbletea/v2 v2.4.1
+	github.com/charmbracelet/ultraviolet v0.0.0-20261216112014-4a8c41abade1
 	golang.org/x/image v0.49.0
-	nimbleterminal.dev/ntmediabox v0.3.0
+	nimbleterminal.dev/ntmediabox v0.4.0
 )
 
 require (
@@ -14,12 +14,12 @@ require (
 	github.com/charmbracelet/x/exp/golden v0.1.0 // indirect
 	nimbleterminal.dev/ntconfine v0.4.0 // indirect
 	nimbleterminal.dev/ntconfine/pkg/confine v0.4.0 // indirect
-	nimbleterminal.dev/ntmediabox/pkg/mediabox v0.3.0 // indirect
+	nimbleterminal.dev/ntmediabox/pkg/mediabox v0.4.0 // indirect
 )
 
 require (
 	github.com/charmbracelet/colorprofile v0.4.3
-	github.com/charmbracelet/x/ansi v0.12.0
+	github.com/charmbracelet/x/ansi v0.12.1
 	github.com/charmbracelet/x/term v0.2.2
 	github.com/charmbracelet/x/termios v0.1.1 // indirect
 	github.com/charmbracelet/x/windows v0.2.2 // indirect

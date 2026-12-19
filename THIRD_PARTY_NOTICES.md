@@ -63,7 +63,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## charm.land/bubbletea/v2 v2.3.0
+## charm.land/bubbletea/v2 v2.4.1
 
 ```
 MIT License
@@ -173,7 +173,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## github.com/charmbracelet/ultraviolet v0.0.0-20261204153200-39a299002c94
+## github.com/charmbracelet/ultraviolet v0.0.0-20261216112014-4a8c41abade1
 
 ```
 MIT License
@@ -199,7 +199,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## github.com/charmbracelet/x/ansi v0.12.0
+## github.com/charmbracelet/x/ansi v0.12.1
 
 ```
 MIT License
@@ -652,7 +652,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-## nimbleterminal.dev/booba v0.14.0
+## nimbleterminal.dev/booba v0.15.0
 
 ```
 MIT License
@@ -1416,7 +1416,7 @@ For more information on this, and how to apply and follow the GNU AGPL, see
 <https://www.gnu.org/licenses/>.
 ```
 
-## nimbleterminal.dev/ntmediabox/pkg/mediabox v0.3.0
+## nimbleterminal.dev/ntmediabox/pkg/mediabox v0.4.0
 
 ```
 MIT License
@@ -1442,7 +1442,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## nimbleterminal.dev/ntmediabox v0.3.0
+## nimbleterminal.dev/ntmediabox v0.4.0
 
 ```
 Copyright (c) 2026 Neomantra Corp. All rights reserved.

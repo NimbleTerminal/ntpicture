@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Update Bubble Tea to v2.4.1, ntmediabox to v0.4.0, and the demos to
+  booba v0.15.0.
 - Retain retired browser Kitty shared-memory (`t=s`) frames in
   `ghosttyKittySharedMemory` until terminal consumption (with a 5 s
   abandoned-frame timeout) and wrap `legacy.Model` Kitty uploads in DEC mode
