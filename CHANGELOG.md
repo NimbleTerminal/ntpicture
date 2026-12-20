@@ -1,20 +1,16 @@
 # `ntpicture` CHANGELOG
 
-## Unreleased
-
-- Update Bubble Tea to v2.4.1, ntmediabox to v0.4.0, and the demos to
-  booba v0.15.0.
-- Retain retired browser Kitty shared-memory (`t=s`) frames in
-  `ghosttyKittySharedMemory` until terminal consumption (with a 5 s
-  abandoned-frame timeout) and wrap `legacy.Model` Kitty uploads in DEC mode
-  2026 synchronized output, fixing frame-drop flicker in fast WebGPU browsers.
-- Use the optimized Ultraviolet renderer in native and browser demos. The
-  library continues to use upstream Ultraviolet.
-
-### v0.3.2
+## v0.3.2 (2026-12-19)
 
 - Fix a race when Bubble Tea runs image support requests for `TeaImages` or
   `PictureTeaImage` concurrently with `Close`, `Keep`, or `KeepOnMainScreen`.
+- Fix flicker from dropped frames in WebGPU browsers. Keep retired Kitty
+  shared-memory frames available until the terminal reads them or five seconds
+  elapse. Use synchronized output (DEC mode 2026) for `legacy.Model` Kitty uploads.
+- Use the optimized Ultraviolet renderer in native and browser demos. The
+  library continues to use upstream Ultraviolet.
+- Update Bubble Tea to v2.4.1, x/ansi to v0.12.1, ntmediabox to v0.4.0,
+  and the demos to booba v0.15.0.
 
 ## v0.3.1 (2026-12-13)
 
